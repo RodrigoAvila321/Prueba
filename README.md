@@ -78,7 +78,7 @@ son solo de Windows. Para probarla en otro sistema sin compilar: `PLANPM_DEMO=1 
 | `EliminarUltimaPM` | **Eliminar última PM** (borra sus aceites y restituye la programación) |
 | `LimpiarFormulario` | **Limpiar formulario** |
 | `CambioAceiteIndividual` | **Cambio de aceite** (selección con casillas) |
-| `ExportarSolicitudAnalisis` | **Solicitud de análisis** (usa el formato del laboratorio importado) |
+| `ExportarSolicitudAnalisis` | **Actualizar solicitud de aceites** (formato del laboratorio importado; considera los cambios de aceite posteriores a la última PM) |
 | Hoja **Historial**, `RepararClaves`, `CorregirFechasFuturas` | Pestaña **Historial** (filtro, edición, exportar a Excel, reparar claves, corregir fechas futuras) |
 | Hoja **Aceites**, `RecalcularHorasAceites`, `AgregarHorasAceites` | Pestaña **Aceites** (la columna de horas acumuladas ya viene incluida) |
 | Hoja **Proyección** | Pestaña **Proyección** |

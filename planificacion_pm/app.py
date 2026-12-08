@@ -542,7 +542,7 @@ class App(tk.Tk):
         b = ttk.Frame(s3)
         b.pack(fill="x", pady=(6, 0))
         self._boton(b, "Cambio de aceite", self._cambio_aceite, "Naranja").pack(side="left")
-        self._boton(b, "Solicitud de análisis", self._solicitud, "Verde").pack(side="left", padx=6)
+        self._boton(b, "Actualizar solicitud de aceites", self._solicitud, "Verde").pack(side="left", padx=6)
 
         # AVANCE DE HORÓMETRO PROYECTADO
         s4 = self._seccion(p, "AVANCE DE HORÓMETRO PROYECTADO", "proyeccion")
@@ -795,16 +795,19 @@ class App(tk.Tk):
                                      "Si el archivo de destino está abierto, ciérrelo y vuelva a intentarlo.", parent=self)
 
     def _solicitud(self):
+        """«Actualizar solicitud de aceites»: considera los cambios de aceite posteriores a la última PM."""
         eq = self.eq
         if not self.acc.equipo_valido(eq):
             return
-        filas = self.m.hist_eq.get(eq, [])
-        if not filas:
-            self.ui.aviso(f"El equipo {eq} no tiene PM ejecutadas en el Historial.")
+        self.acc.recargar()
+        try:
+            ult, post = exportar.cambios_posteriores(self.m, eq)
+        except ValueError as ex:
+            self.ui.aviso(str(ex))
             return
-        ult = max(filas, key=lambda f: f["id"])
-        ruta = self._guardar_como(f"Solicitud_analisis_lubricante_{eq}_PM{fmt_tipo(ult['tipo'])}_"
-                                  f"{self.m.hoy:%d-%m-%Y}.xlsx", "Exportar solicitud de análisis de lubricante")
+        sufijo = "actualizada" if post else f"PM{fmt_tipo(ult['tipo'])}"
+        ruta = self._guardar_como(f"Solicitud_analisis_lubricante_{eq}_{sufijo}_{self.m.hoy:%d-%m-%Y}.xlsx",
+                                  "Exportar solicitud de análisis de lubricante")
         if not ruta:
             return
         try:
@@ -812,9 +815,18 @@ class App(tk.Tk):
         except Exception as ex:
             self._error_export(ex)
             return
-        self._tras_exportar(f"Solicitud de análisis exportada:\n{ruta}\n\nEquipo {eq} · PM {fmt_tipo(r['tipo'])} del "
-                            f"{fmt_fecha(r['fecha'])} ({fmt_num(r['horo'])} h)\n"
-                            f"Aceites cambiados (SI): {r['n_si']} de {r['n_filas']}.", ruta)
+        base = f"PM {fmt_tipo(r['tipo'])} del {fmt_fecha(r['fecha'])} ({fmt_num(r['horo'])} h)"
+        if r["actualizada"]:
+            txt = (f"Solicitud actualizada con los cambios de aceite posteriores a la última PM.\n\n"
+                   f"Equipo {eq} · última {base}\n"
+                   f"Aceites con SI (cambiados después de la PM): {r['n_si']} de {r['n_filas']}\n- "
+                   + "\n- ".join(r["detalle"])
+                   + (f"\n\nLos aceites con NO muestran sus horas acumuladas al horómetro de hoy "
+                      f"({fmt_num(r['horo_hoy'])} h)." if es_num(r["horo_hoy"]) else ""))
+        else:
+            txt = (f"No hay cambios de aceite posteriores a la última PM: la solicitud corresponde a esa PM.\n\n"
+                   f"Equipo {eq} · {base}\nAceites cambiados (SI): {r['n_si']} de {r['n_filas']}.")
+        self._tras_exportar(f"Solicitud de análisis exportada:\n{ruta}\n\n{txt}", ruta)
 
     def _resumen_pm(self):
         hoy = self.m.hoy

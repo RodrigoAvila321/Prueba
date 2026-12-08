@@ -18,7 +18,7 @@ TEXTO = """
 # C. Panel
 1. PM ACTUAL: PM pendiente según el ciclo del modelo, horómetro objetivo, estado de programación, fechas, cumplimiento de la última PM y «Programar PM».
 2. ESTADO DE MANTENCIÓN: última PM, horas acumuladas y restantes, estado de la PM actual, promedio real y la próxima PM posterior a la actual.
-3. CONTROL DE ACEITES: los aceites del modelo del equipo, con horas desde su último cambio real, estado y frecuencia de cambio. Botones «Cambio de aceite» y «Solicitud de análisis».
+3. CONTROL DE ACEITES: los aceites del modelo del equipo, con horas desde su último cambio real, estado y frecuencia de cambio. Botones «Cambio de aceite» y «Actualizar solicitud de aceites».
 4. KIT DE MANTENIMIENTO: kit de la PM actual (N° de kit, ubicación, contenido y repuestos asociados). DR412i PM 500 muestra los dos kits (D14 y D15 - D16).
 5. AVANCE DE HORÓMETRO PROYECTADO: avance diario, semanal (× 7) y mensual (× 30), real y con el avance extra; horómetro estimado hoy y a la fecha programada o sugerida (en rojo si supera el objetivo).
 6. Franja inferior: datos de la PM a dar por ejecutada, últimas 6 PM y resumen de la proyección a 6 meses.
@@ -30,7 +30,7 @@ TEXTO = """
 4. «Programar PM» asigna la fecha de la PM actual; si es posterior a la sugerida o a la proyectada, advierte el riesgo y el exceso de horas estimado. Con la fecha vacía, anula la programación.
 5. «Cambio de aceite» registra el cambio de uno o varios aceites fuera de una PM (Origen «Cambio individual») y reinicia su contador.
 7. «Reporte horas a PM (PDF)» (Panel y Lecturas y programación): elija los equipos y obtenga, para cada uno, la PM programada, el horómetro de hoy, el objetivo y las horas que faltan para completar las 250 h, con barra de avance y estado.
-6. «Solicitud de análisis» exporta el formato del laboratorio del modelo con la última PM ejecutada del equipo.
+6. «Actualizar solicitud de aceites» exporta el formato del laboratorio del modelo. Si después de la última PM se registraron cambios con «Cambio de aceite», van con SI solo esos aceites (horómetro del cambio y horas que acumuló el aceite retirado) y el resto con NO, con sus horas acumuladas al horómetro de hoy; en Comentarios generales se detallan los cambios posteriores. Si no hay cambios posteriores, la solicitud es la de la última PM (aceites cambiados en la PM con SI).
 
 # E. Lógica de cálculo
 1. Horómetro objetivo = última PM + 250 h. Entre cada PM mayor del ciclo se ejecuta una PM 250; el tipo de cierre (1500 en DI650i, 2000 en DR412i) reinicia la secuencia.

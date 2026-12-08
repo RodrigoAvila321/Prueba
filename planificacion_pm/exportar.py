@@ -11,7 +11,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from .motor import Motor, categoria_suelto
-from .util import ORIGEN_FUERA, ORIGEN_NO, ORIGEN_PM, es_num, fmt_fecha, fmt_pct, fmt_tipo
+from .util import ORIGEN_FUERA, ORIGEN_IND, ORIGEN_NO, ORIGEN_PM, es_num, fmt_fecha, fmt_pct, fmt_tipo
 
 AZUL = "1F3864"
 GRIS = "595959"
@@ -639,41 +639,90 @@ def exportar_listado(m: Motor, ruta: str, origen: str) -> dict:
 
 
 # ======================================================== solicitud de análisis
+def _fecha_de(v):
+    if isinstance(v, dt.datetime):
+        return v.date()
+    return v if isinstance(v, dt.date) else None
+
+
+def cambios_posteriores(m: Motor, eq: str) -> tuple[dict, dict]:
+    """Última PM ejecutada del equipo y, por componente (en minúsculas), el cambio de aceite individual
+    más reciente registrado después de esa PM."""
+    filas = m.hist_eq.get(eq, [])
+    if not filas:
+        raise ValueError(f"El equipo {eq} no tiene PM ejecutadas en el Historial.")
+    ult = max(filas, key=lambda f: f["id"])
+    horo_pm = float(ult["horo"] or 0)
+    seq_pm = max((a["seq"] for a in m.ac if a["id_pm"] == ult["id"] and a.get("seq") is not None), default=0)
+    post: dict = {}
+    for a in m.ac:
+        if a["equipo"].strip() != eq or a["origen"] != ORIGEN_IND or not es_num(a["horo"]):
+            continue
+        h = float(a["horo"])
+        if h < horo_pm or (h == horo_pm and (a.get("seq") or 0) <= seq_pm):
+            continue
+        clave = (a["comp"] or "").strip().lower()
+        previo = post.get(clave)
+        if previo is None or (h, a.get("seq") or 0) > (float(previo["horo"]), previo.get("seq") or 0):
+            post[clave] = a
+    return ult, post
+
+
 def exportar_solicitud(m: Motor, eq: str, ruta: str) -> dict:
+    """«Actualizar solicitud de aceites». Con cambios individuales posteriores a la última PM, marca SI solo
+    esos aceites (horómetro del cambio y horas del aceite retirado); el resto va en NO con las horas
+    acumuladas hasta el horómetro de hoy. Sin cambios posteriores, la solicitud es la de la última PM
+    (como el libro original)."""
     modelo = m.modelo_de(eq)
     datos = m.repo.plantilla(modelo)
     if not datos:
         raise ValueError(f"No se encontró el formato de la solicitud para el modelo «{modelo}». "
                          "Impórtelo desde Configuración > Importar formato.")
-    filas = m.hist_eq.get(eq, [])
-    if not filas:
-        raise ValueError(f"El equipo {eq} no tiene PM ejecutadas en el Historial.")
-    ult = max(filas, key=lambda f: f["id"])
+    ult, post = cambios_posteriores(m, eq)
     id_pm, tipo, fecha, horo = ult["id"], ult["tipo"], ult["fecha"], float(ult["horo"] or 0)
+    actualizada = bool(post)
     hoy = m.hoy
+    horo_hoy = m.estado(eq)["horo_hoy"] if actualizada else None
     wb = openpyxl.load_workbook(io.BytesIO(datos))
     ws = wb.worksheets[0]
     ws.title = f"Solicitud {eq}"[:31]
     n_si = n_filas = 0
+    detalle = []
     r = 7
     while str(ws.cell(r, 6).value or "").strip():
         comp = str(ws.cell(r, 16).value or "").strip()
-        encontrado, origen, horas_pm, u = False, "", None, 0.0
-        for a in m.ac:
-            if a["equipo"].strip() == eq and (a["comp"] or "").strip().lower() == comp.lower():
-                if a["id_pm"] == id_pm:
-                    encontrado, origen, horas_pm = True, a["origen"], a["horas_ac"]
-                if a["origen"] != ORIGEN_NO and es_num(a["horo"]) and u < a["horo"] <= horo:
-                    u = float(a["horo"])
-        if encontrado and origen in (ORIGEN_PM, ORIGEN_FUERA):
-            n_si += 1
-            ws.cell(r, 7, "SI")
-            horas = horas_pm if horas_pm not in (None, "") else ("Sin registro" if u > 0 else "Sin cambio anterior")
+        if actualizada:
+            camb = post.get(comp.lower())
+            if camb is not None:
+                n_si += 1
+                ws.cell(r, 7, "SI")
+                horo_fila = float(camb["horo"])
+                horas = camb["horas_ac"] if camb["horas_ac"] not in (None, "") else "Sin registro"
+                f = _fecha_de(camb["reg_el"])
+                detalle.append(f"{comp} a {horo_fila:,.0f} h".replace(",", ".") + (f" el {fmt_fecha(f)}" if f else ""))
+            else:
+                ws.cell(r, 7, "NO")
+                u = m.ultimo_horo_aceite(eq, comp)
+                horo_fila = horo_hoy
+                horas = horo_hoy - u if u > 0 and es_num(horo_hoy) else "Sin registro"
         else:
-            ws.cell(r, 7, "NO")
-            horas = horo - u if u > 0 else "Sin registro"
+            encontrado, origen, horas_pm, u = False, "", None, 0.0
+            for a in m.ac:
+                if a["equipo"].strip() == eq and (a["comp"] or "").strip().lower() == comp.lower():
+                    if a["id_pm"] == id_pm:
+                        encontrado, origen, horas_pm = True, a["origen"], a["horas_ac"]
+                    if a["origen"] != ORIGEN_NO and es_num(a["horo"]) and u < a["horo"] <= horo:
+                        u = float(a["horo"])
+            horo_fila = horo
+            if encontrado and origen in (ORIGEN_PM, ORIGEN_FUERA):
+                n_si += 1
+                ws.cell(r, 7, "SI")
+                horas = horas_pm if horas_pm not in (None, "") else ("Sin registro" if u > 0 else "Sin cambio anterior")
+            else:
+                ws.cell(r, 7, "NO")
+                horas = horo - u if u > 0 else "Sin registro"
         ws.cell(r, 5, eq)
-        ws.cell(r, 8, horo)
+        ws.cell(r, 8, horo_fila)
         ws.cell(r, 9, horas)
         ws.cell(r, 10, horas)
         ws.cell(r, 11, hoy)
@@ -685,6 +734,10 @@ def exportar_solicitud(m: Motor, eq: str, ruta: str) -> dict:
     for rr in range(1, ws.max_row + 1):
         ws.cell(rr, 16).value = None
     ws.column_dimensions["P"].hidden = True
+    comentario = (f"PM {fmt_tipo(tipo)} ejecutada el {fmt_fecha(fecha)} · horómetro "
+                  f"{horo:,.0f} h".replace(",", "."))
+    if detalle:
+        comentario += ". Cambios posteriores: " + "; ".join(detalle)
     for rr in range(1, 81):
         b = str(ws.cell(rr, 2).value or "")
         if "cantidad de muestras" in b.lower():
@@ -692,11 +745,11 @@ def exportar_solicitud(m: Motor, eq: str, ruta: str) -> dict:
         if "fecha de env" in b.lower():
             ws.cell(rr, 4, hoy).number_format = FMT_F
         if "comentarios generales" in str(ws.cell(rr, 7).value or "").lower():
-            c = ws.cell(rr + 1, 7, f"PM {fmt_tipo(tipo)} ejecutada el {fmt_fecha(fecha)} · horómetro "
-                                   f"{horo:,.0f} h".replace(",", "."))
+            c = ws.cell(rr + 1, 7, comentario)
             c.alignment = Alignment(horizontal="left", vertical=c.alignment.vertical, wrap_text=c.alignment.wrap_text)
     wb.save(ruta)
-    return dict(tipo=tipo, fecha=fecha, horo=horo, n_si=n_si, n_filas=n_filas)
+    return dict(tipo=tipo, fecha=fecha, horo=horo, n_si=n_si, n_filas=n_filas, actualizada=actualizada,
+                detalle=detalle, horo_hoy=horo_hoy)
 
 
 # ======================================================== asociados TBO

@@ -1,5 +1,6 @@
 """Pruebas que no requieren el libro original."""
 import datetime as dt
+import io
 import sys
 import openpyxl
 import pytest
@@ -234,3 +235,48 @@ def test_asociados_tbo(tmp_path):
     assert openpyxl.load_workbook(tmp_path / "t.xlsx").sheetnames == ["Consolidado", "Por TBO"]
     exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", datos.get("fuente", ""))
     assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"
+
+
+def test_solicitud_considera_cambios_posteriores(tmp_path):
+    from planificacion_pm.exportar import exportar_solicitud
+    r = _repo(tmp_path)
+    r.set_config("aceites_cfg", [{"modelo": "M", "componente": c, "frecuencia": 500, "texto": ""}
+                                 for c in ("Motor", "Hidráulico")])
+    # Formato mínimo del laboratorio: filas desde la 7 (F = muestra, P = componente).
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["B2"], ws["B3"], ws["G20"] = "Cantidad de muestras", "Fecha de envío", "Comentarios generales"
+    for i, c in enumerate(("Motor", "Hidráulico")):
+        ws.cell(7 + i, 6, f"Muestra {c}")
+        ws.cell(7 + i, 16, c)
+    buf = io.BytesIO()
+    wb.save(buf)
+    r.set_plantilla("M", buf.getvalue())
+    hoy = dt.date(2026, 2, 10)
+    for i, (h, d) in enumerate([(250, 1), (500, 20)]):
+        r.agregar_historial({"id": i + 1, "equipo": "X1", "modelo": "M", "faena": "F", "tipo": 250,
+                             "fecha": dt.date(2026, 1, d), "horo": h})
+        for c in ("Motor", "Hidráulico"):
+            r.agregar_aceite({"id_pm": i + 1, "equipo": "X1", "comp": c, "horo": h, "origen": "En PM",
+                              "horas_ac": 250.0 if i else "Sin cambio anterior"})
+    r.set_lectura("X1", 700, hoy, "u")
+
+    def leer(nombre):
+        m = Motor(r, hoy=hoy)
+        res = exportar_solicitud(m, "X1", str(tmp_path / nombre))
+        ws = openpyxl.load_workbook(tmp_path / nombre).active
+        return res, {ws.cell(f, 6).value: (ws.cell(f, 7).value, ws.cell(f, 8).value, ws.cell(f, 9).value)
+                     for f in (7, 8)}, ws
+
+    # Sin cambios posteriores: la solicitud es la de la última PM.
+    res, filas, _ = leer("a.xlsx")
+    assert not res["actualizada"] and res["n_si"] == 2
+    assert filas["Muestra Motor"] == ("SI", 500, 250)
+    # Cambio individual del Motor después de la PM: solo ese aceite va con SI.
+    r.agregar_aceite({"id_pm": 0, "equipo": "X1", "comp": "Motor", "horo": 620, "origen": "Cambio individual",
+                      "reg_el": dt.datetime(2026, 2, 5), "horas_ac": 120.0})
+    res, filas, ws = leer("b.xlsx")
+    assert res["actualizada"] and res["n_si"] == 1 and ws["D2"].value == 1
+    assert filas["Muestra Motor"] == ("SI", 620, 120)
+    assert filas["Muestra Hidráulico"] == ("NO", 700, 200)          # 700 h de hoy − 500 h de la PM
+    assert "Cambios posteriores: Motor a 620 h el 05-02-2026" in ws["G21"].value
