@@ -697,3 +697,88 @@ def exportar_solicitud(m: Motor, eq: str, ruta: str) -> dict:
             c.alignment = Alignment(horizontal="left", vertical=c.alignment.vertical, wrap_text=c.alignment.wrap_text)
     wb.save(ruta)
     return dict(tipo=tipo, fecha=fecha, horo=horo, n_si=n_si, n_filas=n_filas)
+
+
+# ======================================================== asociados TBO
+def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
+    """Excel con el consolidado sin duplicados y el detalle por TBO (resultado de tbo.consultar)."""
+    color = {"Alta": ("DFF3E6", "1D6B3D"), "Media": ("FFF1CC", "7A5200"), "Baja": ("ECEFF3", "595959")}
+
+    def pintar_rel(ws, fila, col, rel):
+        bg, fg = color.get(rel, ("FFFFFF", "000000"))
+        c = ws.cell(fila, col)
+        c.fill = PatternFill("solid", fgColor=bg)
+        c.font = Font(name="Arial", size=10, bold=True, color=fg)
+
+    wb, ws = _libro()
+    ws.title = "Consolidado"
+    tbos_txt = " · ".join(f"{b['np']} {b['desc']}" for b in r["bloques"])
+    _titulo(ws, "A1", "REPUESTOS ASOCIADOS A TBO · CONSOLIDADO SIN DUPLICADOS")
+    _nota(ws, "A2", f"TBO: {tbos_txt}")
+    _nota(ws, "A3", "Relación: Alta y Media" + (" y Baja" if r["incluir_baja"] else "") + ". Cantidad total = suma de "
+          "las cantidades típicas en cada TBO; si un repuesto se repite se muestra su mejor relación.")
+    _nota(ws, "A4", f"Exportado el {dt.datetime.now():%d-%m-%Y %H:%M} por {usuario}")
+    hdr = ["NP asociado", "Descripción", "Tipo de repuesto", "Cantidad total", "Mejor relación",
+           "% máx. de coincidencia", "Se usa en (TBO)"]
+    for j, h in enumerate(hdr):
+        ws.cell(6, 1 + j, h)
+    for i, c in enumerate(r["consolidado"]):
+        fila = 7 + i
+        for j, v in enumerate([c["np"], c["desc"], c["tipo"], c["cantidad"], c["relacion"], c["pct_max"],
+                               ", ".join(c["tbos"])]):
+            ws.cell(fila, 1 + j, v)
+        ws.cell(fila, 1).number_format = "@"
+        pintar_rel(ws, fila, 5, c["relacion"])
+    r_tot = 7 + len(r["consolidado"])
+    ws.cell(r_tot, 1, f"TOTAL ({len(r['consolidado'])} repuestos · Alta {r['total_alta']} · Media {r['total_media']}"
+            + (f" · Baja {r['total_baja']}" if r["incluir_baja"] else "") + ")")
+    ws.cell(r_tot, 4, sum(c["cantidad"] for c in r["consolidado"]))
+    formato_tabla(ws, 6, 1, r_tot, 7)
+    for k in range(7, r_tot):
+        pintar_rel(ws, k, 5, ws.cell(k, 5).value)
+        ws.cell(k, 7).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+    _formato_num(ws, 7, 4, r_tot, 4, '#,##0.##')
+    _formato_num(ws, 7, 6, r_tot - 1, 6, "0%")
+    _anchos(ws, {"A": 16, "B": 36, "C": 22, "D": 14, "E": 14, "F": 16, "G": 48})
+    ws.freeze_panes = "A7"
+
+    ws2 = _hoja(wb, "Por TBO")
+    _titulo(ws2, "A1", "REPUESTOS ASOCIADOS POR TBO", 13)
+    hdr = ["NP asociado", "Descripción", "Tipo de repuesto", "Cantidad típica", "Veces juntos", "Cambios del TBO",
+           "% de coincidencia", "Veces sobre lo esperable", "Relación", "Observación"]
+    fila = 3
+    for b in r["bloques"]:
+        rs = b["resumen"]
+        c = ws2.cell(fila, 1, f"{b['np']} · {b['desc']}")
+        c.font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
+        for col in range(1, 11):
+            ws2.cell(fila, col).fill = PatternFill("solid", fgColor=AZUL)
+        _nota(ws2, f"A{fila + 1}", f"Equipos: {rs['equipos'] or '-'} · Cambios registrados: {fmt_tipo(rs['cambios'])}"
+              + (f" · {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
+              + f" · Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}" if r["incluir_baja"]
+                                                                  else ""))
+        fila += 3
+        if not b["filas"]:
+            _nota(ws2, f"A{fila - 1}", "Sin repuestos asociados con la relación seleccionada.", cursiva=True)
+            fila += 1
+            continue
+        for j, h in enumerate(hdr):
+            ws2.cell(fila, 1 + j, h)
+        for i, f in enumerate(b["filas"]):
+            k = fila + 1 + i
+            for j, v in enumerate([f["np"], f["desc"], f["tipo"], f["cantidad"], f["juntos"], f["cambios"], f["pct"],
+                                   f["veces_esperable"], f["relacion"], f["obs"]]):
+                ws2.cell(k, 1 + j, v)
+            ws2.cell(k, 1).number_format = "@"
+        fin = fila + len(b["filas"])
+        formato_tabla(ws2, fila, 1, fin, 10, 0)
+        for k in range(fila + 1, fin + 1):
+            pintar_rel(ws2, k, 9, ws2.cell(k, 9).value)
+            ws2.cell(k, 10).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            ws2.row_dimensions[k].height = 64
+        _formato_num(ws2, fila + 1, 7, fin, 7, "0%")
+        _formato_num(ws2, fila + 1, 8, fin, 8, "#,##0.0")
+        fila = fin + 3
+    _anchos(ws2, {"A": 16, "B": 32, "C": 20, "D": 11, "E": 10, "F": 11, "G": 12, "H": 12, "I": 10, "J": 80})
+    wb.active = 0
+    wb.save(ruta)

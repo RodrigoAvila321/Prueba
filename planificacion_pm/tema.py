@@ -183,6 +183,11 @@ def dibujar(nombre: str, color="#FFFFFF") -> Image.Image:
         d.ellipse((20, 20, 236, 236), fill=c)
         d.ellipse((112, 62, 144, 94), fill=T)
         d.rounded_rectangle((112, 112, 144, 196), radius=10, fill=T)
+    elif nombre == "lupa":
+        d.ellipse((30, 30, 170, 170), outline=c, width=24)
+        d.line((150, 150, 226, 226), fill=c, width=34)
+        d.ellipse((208, 208, 240, 240), fill=c)
+        _engranaje(d, 100, 100, 44, 34, 14, 8, c)
     elif nombre == "camion":
         d.rounded_rectangle((20, 70, 160, 180), radius=10, fill=c)
         d.polygon([(166, 100), (210, 100), (236, 140), (236, 180), (166, 180)], fill=c)

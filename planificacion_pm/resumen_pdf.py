@@ -257,7 +257,7 @@ def _bloque_pm(p, intervalo):
 def marco_pagina(titulo, subtitulo, pie, usuario, emitido, logo):
     """Encabezado oscuro con logo, franja de seguridad y pie de página (común a los reportes PDF)."""
     def pagina(c, doc):
-        w, h = letter
+        w, h = doc.pagesize
         c.saveState()
         c.setFillColor(NAVY)
         c.rect(0, h - 70, w, 70, stroke=0, fill=1)

@@ -54,6 +54,12 @@ TEXTO = """
 6. «Kits a solicitar»: kits y repuestos sueltos del período por fechas y del plazo en semanas. Un kit por PM según modelo y tipo; repuestos sueltos = cantidad por PM × N° de PM.
 7. «Kits PM» > «Exportar listado»: listado de repuestos sin duplicados con descripción, ubicación, dónde se usa y cantidad por tipo de PM.
 
+# F2. Asociados TBO
+1. Busque el TBO por N° de parte o descripción y agréguelo con doble clic o «Agregar». Se pueden elegir hasta 5; doble clic en la lista de elegidos lo quita.
+2. Para cada TBO se muestran los repuestos asociados y su coincidencia: Alta (verde) o Media (amarillo). Marque «Incluir coincidencia Baja» para ver también las de baja (gris). Doble clic en un repuesto muestra la observación completa.
+3. «Consolidado» junta los repuestos de todos los TBO elegidos sin duplicados: suma la cantidad típica y deja la mejor relación encontrada.
+4. «Exportar Excel» y «Exportar PDF» guardan lo que está en pantalla. «Importar Excel actualizado» carga una nueva versión del libro Repuestos_asociados_TBO.xlsx (hojas Listas, Asociados (Alta-Media), Coincidencias baja y TBO en Registro).
+
 # G. Administración
 1. Historial y Aceites se pueden filtrar por equipo, editar (doble clic) y exportar a Excel.
 2. «Reparar claves» recalcula las posiciones de ciclo de las PM mayores (se hace solo al editar). «Corregir fechas futuras» quita fechas de ejecución posteriores a hoy (deja nota en Observación).

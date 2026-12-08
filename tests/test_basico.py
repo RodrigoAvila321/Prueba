@@ -1,6 +1,8 @@
 """Pruebas que no requieren el libro original."""
 import datetime as dt
 import sys
+import openpyxl
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -208,3 +210,27 @@ def test_datos_de_ejemplo(tmp_path):
         e = m.estado(eq)
         assert e["n"] > 10 and e["con_lectura"] and len(m.proyeccion(eq)) == 120
     assert not any("Rodrigo" in str(f["reg_por"]) for f in m.hist)   # solo datos ficticios
+
+
+def test_asociados_tbo(tmp_path):
+    from planificacion_pm import tbo
+    from planificacion_pm.exportar import exportar_tbo_excel
+    from planificacion_pm.reporte_tbo import exportar_tbo_pdf
+    r = Repositorio(tmp_path / "t.db")
+    datos = tbo.cargar(r)
+    assert len(datos["tbos"]) > 50 and datos["origen"]
+    sel = ["BH00013765", "BG00791347"]
+    res = tbo.consultar(datos, sel, incluir_baja=False)
+    assert [b["np"] for b in res["bloques"]] == sel
+    assert {f["relacion"] for b in res["bloques"] for f in b["filas"]} <= {"Alta", "Media"}
+    nps = [f["np"] for f in res["consolidado"]]
+    assert len(nps) == len(set(nps))                       # consolidado sin duplicados
+    con_baja = tbo.consultar(datos, sel, incluir_baja=True)
+    assert con_baja["total_baja"] > 0 and len(con_baja["consolidado"]) > len(nps)
+    with pytest.raises(ValueError):                         # máximo 5 TBO
+        tbo.consultar(datos, [t["np"] for t in datos["tbos"][:6]], False)
+    assert tbo.buscar(datos, "bearing")
+    exportar_tbo_excel(res, str(tmp_path / "t.xlsx"), "u")
+    assert openpyxl.load_workbook(tmp_path / "t.xlsx").sheetnames == ["Consolidado", "Por TBO"]
+    exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", datos.get("fuente", ""))
+    assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"

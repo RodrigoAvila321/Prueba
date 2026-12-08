@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import openpyxl
 
-from . import TITULO, __version__, actualizar, exportar, reporte_horas, resumen_pdf, tema
+from . import TITULO, __version__, actualizar, exportar, reporte_horas, resumen_pdf, tbo, tema
 from .acciones import Acciones
 from .db import PARAMS_DEF, Repositorio
 from .importar import extraer_hoja, importar_libro
@@ -354,9 +354,11 @@ class App(tk.Tk):
                ("Aceites", "aceite", "Cambios de aceite"), ("Proyección", "proyeccion", "Proyección de PM"),
                ("Proyección aceites", "litros", "Compra de aceites"), ("Aceites por semanas", "calendario", "Aceites por semanas"),
                ("Kits a solicitar", "kit", "Kits a solicitar"), ("Kits PM", "herramientas", "Kits PM"),
+               ("Asociados TBO", "lupa", "Asociados TBO"),
                ("Lecturas y programación", "reloj", "Lecturas y programación"),
                ("Configuración", "config", "Configuración"), ("Instrucciones", "ayuda", "Ayuda"))
-    DESPLAZABLES = ("Panel", "Proyección aceites", "Aceites por semanas", "Kits a solicitar", "Configuración")
+    DESPLAZABLES = ("Panel", "Proyección aceites", "Aceites por semanas", "Kits a solicitar", "Configuración",
+                    "Asociados TBO")
 
     def _construir(self):
         # ---- barra lateral
@@ -425,7 +427,8 @@ class App(tk.Tk):
                "Proyección": self._tab_proyeccion, "Proyección aceites": self._tab_proy_aceites,
                "Aceites por semanas": self._tab_semanas, "Kits a solicitar": self._tab_kits_sol,
                "Kits PM": self._tab_kits_pm, "Lecturas y programación": self._tab_lecturas,
-               "Configuración": self._tab_config, "Instrucciones": self._tab_instrucciones}
+               "Configuración": self._tab_config, "Instrucciones": self._tab_instrucciones,
+               "Asociados TBO": self._tab_tbo}
         for nombre, _ic, _et in self.PAGINAS:
             self._latido()
             f = ttk.Frame(self.nb, style="Pagina.TFrame")
@@ -1526,6 +1529,225 @@ class App(tk.Tk):
                             ruta)
 
     # ---------------------------------------------------- LECTURAS / PROGRAM.
+    # ------------------------------------------------------------ ASOCIADOS TBO
+    def _tab_tbo(self, tab):
+        d = Desplazable(tab)
+        d.pack(fill="both", expand=True)
+        p = d.interior
+        self.tbo_sel = list(self.repo.get_config("tbo_sel", []) or [])
+        s1 = self._seccion(p, f"1. ELEGIR TBO (máximo {tbo.MAX_SELECCION})", "lupa")
+        s1.pack(fill="x", pady=6, padx=6)
+        izq = ttk.Frame(s1)
+        izq.grid(row=0, column=0, sticky="nsew")
+        fb = ttk.Frame(izq)
+        fb.pack(fill="x", pady=(0, 6))
+        ttk.Label(fb, text="Buscar (N° de parte o descripción):").pack(side="left")
+        self.var_tbo_buscar = tk.StringVar()
+        e = ttk.Entry(fb, textvariable=self.var_tbo_buscar, width=32)
+        e.pack(side="left", padx=6)
+        self.var_tbo_buscar.trace_add("write", lambda *_: self._tbo_lista())
+        m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
+                                     ("a", "Alta", 50, "center"), ("m", "Media", 55, "center")], height=11)
+        m.pack(fill="both", expand=True)
+        self.tv_tbo.bind("<Double-1>", lambda _e: self._tbo_agregar())
+        med = ttk.Frame(s1)
+        med.grid(row=0, column=1, padx=12)
+        self._boton(med, "Agregar  →", self._tbo_agregar).pack(fill="x", pady=3)
+        self._boton(med, "←  Quitar", self._tbo_quitar, "Gris").pack(fill="x", pady=3)
+        self._boton(med, "Limpiar", self._tbo_limpiar, "Gris").pack(fill="x", pady=3)
+        der = ttk.Frame(s1)
+        der.grid(row=0, column=2, sticky="nsew")
+        self.lbl_tbo_n = ttk.Label(der, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
+        self.lbl_tbo_n.pack(anchor="w", pady=(0, 6))
+        m, self.tv_tbo_sel = tabla(der, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 280, "w")],
+                                   height=tbo.MAX_SELECCION)
+        m.pack(fill="x")
+        self.tv_tbo_sel.bind("<Double-1>", lambda _e: self._tbo_quitar())
+        self.var_tbo_baja = tk.BooleanVar(value=bool(self.repo.get_config("tbo_baja", False)))
+        ttk.Checkbutton(der, text="Incluir coincidencia Baja", variable=self.var_tbo_baja,
+                        command=self._tbo_cambio).pack(anchor="w", pady=(10, 4))
+        b = ttk.Frame(der)
+        b.pack(anchor="w", pady=(4, 0))
+        self._boton(b, "Exportar Excel", lambda: self._tbo_exportar("excel"), "Verde").pack(side="left")
+        self._boton(b, "Exportar PDF", lambda: self._tbo_exportar("pdf"), "Naranja").pack(side="left", padx=6)
+        self._boton(b, "Importar Excel actualizado", self._tbo_importar, "Gris").pack(side="left")
+        self.lbl_tbo_origen = ttk.Label(der, text="", style="Nota.TLabel", wraplength=520, justify="left")
+        self.lbl_tbo_origen.pack(anchor="w", pady=(8, 0))
+        s1.columnconfigure(0, weight=1)
+        s1.columnconfigure(2, weight=1)
+        self.s_tbo2 = self._seccion(p, "2. REPUESTOS ASOCIADOS POR TBO", "kit")
+        self.s_tbo2.pack(fill="x", pady=6, padx=6)
+        self.tbo2_marco = ttk.Frame(self.s_tbo2)
+        self.tbo2_marco.pack(fill="x")
+        self.s_tbo3 = self._seccion(p, "3. CONSOLIDADO SIN DUPLICADOS", "historial")
+        self.s_tbo3.pack(fill="x", pady=6, padx=6)
+        self.tbo3_marco = ttk.Frame(self.s_tbo3)
+        self.tbo3_marco.pack(fill="x")
+
+    def _tbo_datos(self):
+        if getattr(self, "_tbo_cache", None) is None:
+            self._tbo_cache = tbo.cargar(self.repo)
+            self._tbo_cuenta = {}
+            for a in self._tbo_cache["asociados"]:
+                c = self._tbo_cuenta.setdefault(a["np_tbo"], {"Alta": 0, "Media": 0, "Baja": 0})
+                c[a["relacion"]] = c.get(a["relacion"], 0) + 1
+        return self._tbo_cache
+
+    def _tbo_lista(self):
+        datos = self._tbo_datos()
+        self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get())
+        filas = []
+        for t in self._tbo_visibles:
+            c = self._tbo_cuenta.get(t["np"], {})
+            filas.append([t["np"], t["desc"], str(c.get("Alta", 0)), str(c.get("Media", 0))])
+        llenar(self.tv_tbo, filas, ["gris" if f[2] == "0" and f[3] == "0" else "" for f in filas])
+
+    def _tbo_agregar(self):
+        s = self.tv_tbo.selection()
+        if not s:
+            self.ui.aviso("Seleccione un TBO de la lista (o haga doble clic sobre él).")
+            return
+        nuevos = [self._tbo_visibles[self.tv_tbo.index(i)]["np"] for i in s]
+        for np_ in nuevos:
+            if np_ in self.tbo_sel:
+                continue
+            if len(self.tbo_sel) >= tbo.MAX_SELECCION:
+                self.ui.aviso(f"Puede elegir como máximo {tbo.MAX_SELECCION} TBO. Quite uno para agregar otro.")
+                break
+            self.tbo_sel.append(np_)
+        self._tbo_cambio()
+
+    def _tbo_quitar(self):
+        s = self.tv_tbo_sel.selection()
+        if not s:
+            self.ui.aviso("Seleccione en «TBO elegidos» el TBO que quiere quitar.")
+            return
+        quitar = {self.tbo_sel[self.tv_tbo_sel.index(i)] for i in s}
+        self.tbo_sel = [x for x in self.tbo_sel if x not in quitar]
+        self._tbo_cambio()
+
+    def _tbo_limpiar(self):
+        self.tbo_sel = []
+        self._tbo_cambio()
+
+    def _tbo_cambio(self):
+        self.repo.set_config("tbo_sel", self.tbo_sel)
+        self.repo.set_config("tbo_baja", bool(self.var_tbo_baja.get()))
+        self._refrescar_tbo()
+
+    def _refrescar_tbo(self):
+        datos = self._tbo_datos()
+        self._tbo_lista()
+        validos = {t["np"] for t in datos["tbos"]}
+        self.tbo_sel = [x for x in self.tbo_sel if x in validos][:tbo.MAX_SELECCION]
+        por_np = {t["np"]: t for t in datos["tbos"]}
+        llenar(self.tv_tbo_sel, [[x, por_np[x]["desc"]] for x in self.tbo_sel])
+        self.lbl_tbo_n.configure(text=f"TBO elegidos: {len(self.tbo_sel)} de {tbo.MAX_SELECCION}")
+        org = ("Datos incluidos en el programa" if datos.get("origen") == "incluido"
+               else "Datos importados por usted") + f" · archivo «{datos.get('fuente', '')}» · {len(datos['tbos'])} TBO"
+        self.lbl_tbo_origen.configure(text=org + ". Doble clic en un repuesto para ver la observación completa.")
+        r = tbo.consultar(datos, self.tbo_sel, bool(self.var_tbo_baja.get()))
+        self._tbo_res = r
+        for w in self.tbo2_marco.winfo_children():
+            w.destroy()
+        if not self.tbo_sel:
+            ttk.Label(self.tbo2_marco, text="Elija uno o más TBO (hasta 5) en la sección 1.", style="Nota.TLabel"
+                      ).pack(anchor="w")
+        tags_rel = {"Alta": "verde", "Media": "amarillo", "Baja": "gris"}
+        cols = [("np", "NP asociado", 110, "w"), ("d", "Descripción", 220, "w"), ("t", "Tipo de repuesto", 130, "w"),
+                ("c", "Cant. típica", 80, "center"), ("j", "Veces juntos", 105, "center"),
+                ("p", "% coincidencia", 100, "center"), ("r", "Relación", 75, "center"), ("o", "Observación", 520, "w")]
+        for b in r["bloques"]:
+            rs = b["resumen"]
+            cab = tk.Frame(self.tbo2_marco, background=tema.NAVY, padx=10, pady=6)
+            cab.pack(fill="x", pady=(10, 0))
+            tk.Label(cab, text=f"{b['np']}  ·  {b['desc']}", background=tema.NAVY, foreground="#FFFFFF",
+                     font=(tema.FUENTE, 11, "bold")).pack(side="left")
+            info = (f"Equipos: {rs['equipos'] or '-'}   ·   Cambios registrados: {fmt_num(rs['cambios'])}"
+                    + (f"   ·   {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
+                    + f"   ·   Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}"
+                                                                           if r["incluir_baja"] else ""))
+            tk.Label(cab, text=info, background=tema.NAVY, foreground="#C5D0DE", font=(tema.FUENTE, 9)
+                     ).pack(side="right")
+            if not b["filas"]:
+                ttk.Label(self.tbo2_marco, text="Este TBO no tiene repuestos asociados con relación Alta o Media"
+                          + ("" if r["incluir_baja"] else " (marque «Incluir coincidencia Baja» para ver el resto)")
+                          + ".", style="Nota.TLabel").pack(anchor="w", pady=4)
+                continue
+            filas = [[f["np"], f["desc"], f["tipo"], f["cantidad"], f"{fmt_num(f['juntos'])} de {fmt_num(f['cambios'])}",
+                      f"{fmt_num((f['pct'] or 0) * 100)}%", f["relacion"], f["obs"]] for f in b["filas"]]
+            marco = ttk.Frame(self.tbo2_marco)
+            marco.pack(fill="x")
+            tv = self._reemplazar_tabla(marco, cols, filas, [tags_rel.get(f["relacion"], "") for f in b["filas"]],
+                                        height=min(len(filas), 12))
+            tv.bind("<Double-1>", lambda _e, tv=tv, fl=b["filas"]: self._tbo_obs(tv, fl))
+        self.s_tbo3.configure(text=f"3. CONSOLIDADO SIN DUPLICADOS · {len(r['consolidado'])} repuestos "
+                                   f"(Alta {r['total_alta']} · Media {r['total_media']}"
+                                   + (f" · Baja {r['total_baja']}" if r["incluir_baja"] else "") + ")")
+        cols = [("np", "NP asociado", 110, "w"), ("d", "Descripción", 260, "w"), ("t", "Tipo de repuesto", 140, "w"),
+                ("c", "Cantidad total", 100, "center"), ("r", "Mejor relación", 105, "center"),
+                ("p", "% máx. coincidencia", 135, "center"), ("u", "Se usa en (TBO)", 330, "w")]
+        filas = [[c["np"], c["desc"], c["tipo"], c["cantidad"], c["relacion"], f"{fmt_num(c['pct_max'] * 100)}%",
+                  ", ".join(c["tbos"])] for c in r["consolidado"]]
+        if filas:
+            self._reemplazar_tabla(self.tbo3_marco, cols, filas, [tags_rel.get(c["relacion"], "")
+                                                                  for c in r["consolidado"]], height=min(len(filas), 20))
+        else:
+            for w in self.tbo3_marco.winfo_children():
+                w.destroy()
+            ttk.Label(self.tbo3_marco, text="Sin repuestos para mostrar.", style="Nota.TLabel").pack(anchor="w")
+
+    def _tbo_obs(self, tv, filas):
+        s = tv.selection()
+        if s:
+            f = filas[tv.index(s[0])]
+            self.ui.info(f"{f['np']} · {f['desc']}\nRelación {f['relacion']} con el TBO {f['np_tbo']}\n\n{f['obs']}")
+
+    def _tbo_importar(self):
+        ruta = filedialog.askopenfilename(parent=self, title="Excel de repuestos asociados a TBO",
+                                          filetypes=[("Libro de Excel", "*.xlsx *.xlsm")])
+        if not ruta:
+            return
+        try:
+            d = tbo.leer_excel(ruta)
+        except Exception as ex:
+            self.ui.error(f"No fue posible leer el archivo.\nDetalle: {ex}")
+            return
+        d["origen"] = "importado"
+        self.repo.set_config("tbo_datos", d)
+        self._tbo_cache = None
+        self._refrescar_tbo()
+        self.ui.info(f"Análisis importado: {len(d['tbos'])} TBO y {len(d['asociados'])} relaciones.")
+
+    def _tbo_exportar(self, formato):
+        if not self.tbo_sel:
+            self.ui.aviso("Elija al menos un TBO para exportar.")
+            return
+        r = self._tbo_res
+        ext = "pdf" if formato == "pdf" else "xlsx"
+        nombre = f"Asociados_TBO_{'_'.join(self.tbo_sel)}_{self.m.hoy:%d-%m-%Y}.{ext}"
+        if formato == "pdf":
+            ruta = filedialog.asksaveasfilename(parent=self, title="Exportar asociados TBO a PDF", initialfile=nombre,
+                                                initialdir=str(self.ruta_db.parent), defaultextension=".pdf",
+                                                filetypes=[("Documento PDF", "*.pdf")])
+            if ruta and not ruta.lower().endswith(".pdf"):
+                ruta += ".pdf"
+        else:
+            ruta = self._guardar_como(nombre, "Exportar asociados TBO a Excel")
+        if not ruta:
+            return
+        try:
+            if formato == "pdf":
+                from .reporte_tbo import exportar_tbo_pdf
+                exportar_tbo_pdf(r, ruta, self.acc.usuario(), self._tbo_datos().get("fuente", ""))
+            else:
+                exportar.exportar_tbo_excel(r, ruta, self.acc.usuario())
+        except Exception as ex:
+            self._error_export(ex)
+            return
+        self._tras_exportar(f"Asociados TBO exportados ({len(r['bloques'])} TBO, {len(r['consolidado'])} repuestos "
+                            f"sin duplicados):\n{ruta}", ruta)
+
     def _reporte_horas(self):
         eqs = [(eq, f"{self.m.modelo_de(eq)}  ·  PM {fmt_tipo(self.m.estado(eq)['sugerido'])}"
                     + (f" programada {fmt_fecha(self.m.estado(eq)['fprog'])}" if self.m.estado(eq)["fprog"]
@@ -1816,7 +2038,7 @@ class App(tk.Tk):
                            ("Proyección aceites", self._refrescar_proy_aceites),
                            ("Aceites por semanas", self._refrescar_semanas), ("Kits a solicitar", self._refrescar_kits_sol),
                            ("Kits PM", self._refrescar_kits_pm), ("Lecturas", self._refrescar_lecturas),
-                           ("Configuración", self._refrescar_config)):
+                           ("Configuración", self._refrescar_config), ("Asociados TBO", self._refrescar_tbo)):
             self._latido()
             try:
                 fn()

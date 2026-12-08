@@ -88,6 +88,7 @@ son solo de Windows. Para probarla en otro sistema sin compilar: `PLANPM_DEMO=1 
 | Hoja **Kits PM**, **Descripciones repuestos**, `ExportarListado` | Pestaña **Kits PM** (**Exportar listado**, edición de kits y descripciones) |
 | Hojas **Lecturas** y **Programación** | Pestaña **Lecturas y programación** |
 | Hoja **Configuración** | Pestaña **Configuración** (parámetros y tablas editables, respaldo, reimportación) |
+| Libro **Repuestos_asociados_TBO.xlsx** | Pestaña **Asociados TBO**: hasta 5 TBO, repuestos con coincidencia Alta / Media (Baja opcional), por TBO y consolidado; exporta a Excel y PDF. «Importar Excel actualizado» reemplaza los datos incluidos |
 | _(nuevo)_ | **Reporte horas a PM (PDF)**: equipos elegidos, horas que faltan para la PM programada |
 | _(nuevo)_ | **Inventario y pedidos** en Aceites por semanas: stock (L), solicitado y en tránsito (tarros) se descuentan de lo que hay que pedir |
 | _(nuevo)_ | **Precios por tarro** (Configuración) con Total $ en Compra de aceites y Aceites por semanas |
@@ -126,6 +127,8 @@ planificacion_pm/
   exportar.py                exportaciones a Excel
   importar.py                importación desde el .xlsm
   db.py                      base de datos SQLite
+  tbo.py, tbo_datos.py       repuestos asociados a TBO (consulta y datos incluidos)
+  reporte_tbo.py             PDF de repuestos asociados a TBO
   app.py, widgets.py         interfaz gráfica (Tkinter)
 tests/                       pruebas
 ```
