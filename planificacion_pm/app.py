@@ -1547,13 +1547,15 @@ class App(tk.Tk):
         e = ttk.Entry(fb, textvariable=self.var_tbo_buscar, width=32)
         e.pack(side="left", padx=6)
         self.var_tbo_buscar.trace_add("write", lambda *_: self._tbo_lista())
+        self.lbl_tbo_total = ttk.Label(izq, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
+        self.lbl_tbo_total.pack(anchor="e", pady=(0, 4))
         m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 130, "w"), ("d", "Descripción", 360, "w"),
                                      ("a", "Alta", 60, "center"), ("m", "Media", 60, "center")], height=11)
         self._tbo_columnas(self.tv_tbo, "d")
         m.pack(fill="both", expand=True)
         self.tv_tbo.bind("<Double-1>", lambda _e: self._tbo_agregar())
         med = ttk.Frame(s1)
-        med.grid(row=0, column=1, padx=(12, 0), sticky="n", pady=(34, 0))
+        med.grid(row=0, column=1, padx=(12, 0), sticky="n", pady=(62, 0))
         self._boton(med, "Agregar  ↓", self._tbo_agregar).pack(fill="x", pady=3)
         self._boton(med, "Quitar  ↑", self._tbo_quitar, "Gris").pack(fill="x", pady=3)
         self._boton(med, "Limpiar", self._tbo_limpiar, "Gris").pack(fill="x", pady=3)
@@ -1617,6 +1619,11 @@ class App(tk.Tk):
             c = self._tbo_cuenta.get(t["np"], {})
             filas.append([t["np"], t["desc"], str(c.get("Alta", 0)), str(c.get("Media", 0))])
         llenar(self.tv_tbo, filas, ["gris" if f[2] == "0" and f[3] == "0" else "" for f in filas])
+        total = len(datos["tbos"])
+        con = sum(1 for t in datos["tbos"]
+                  if self._tbo_cuenta.get(t["np"], {}).get("Alta", 0) + self._tbo_cuenta.get(t["np"], {}).get("Media", 0))
+        self.lbl_tbo_total.configure(text=f"TBO en el listado: {total}  ·  {con} con Alta/Media  ·  "
+                                          f"{total - con} sin asociados")
 
     def _tbo_agregar(self):
         s = self.tv_tbo.selection()

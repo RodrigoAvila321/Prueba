@@ -1,3 +1,3 @@
 """Planificación de Mantención Preventiva (migración del libro Planificacion_PM .xlsm)."""
-__version__ = "11.2"
+__version__ = "11.3"
 TITULO = "Planificación PM"
