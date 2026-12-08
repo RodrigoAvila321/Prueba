@@ -1531,12 +1531,13 @@ class App(tk.Tk):
     # ---------------------------------------------------- LECTURAS / PROGRAM.
     # ------------------------------------------------------------ ASOCIADOS TBO
     def _tab_tbo(self, tab):
-        d = Desplazable(tab)
+        d = Desplazable(tab, ancho_min=640)   # se adapta a ventanas angostas (las tablas tienen su propia barra)
         d.pack(fill="both", expand=True)
         p = d.interior
         self.tbo_sel = list(self.repo.get_config("tbo_sel", []) or [])
         s1 = self._seccion(p, f"1. ELEGIR TBO (máximo {tbo.MAX_SELECCION})", "lupa")
         s1.pack(fill="x", pady=6, padx=6)
+        # Fila 1: buscador y lista de TBO a todo el ancho (con los botones a la derecha).
         izq = ttk.Frame(s1)
         izq.grid(row=0, column=0, sticky="nsew")
         fb = ttk.Frame(izq)
@@ -1546,43 +1547,58 @@ class App(tk.Tk):
         e = ttk.Entry(fb, textvariable=self.var_tbo_buscar, width=32)
         e.pack(side="left", padx=6)
         self.var_tbo_buscar.trace_add("write", lambda *_: self._tbo_lista())
-        m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
-                                     ("a", "Alta", 50, "center"), ("m", "Media", 55, "center")], height=11)
+        m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 130, "w"), ("d", "Descripción", 360, "w"),
+                                     ("a", "Alta", 60, "center"), ("m", "Media", 60, "center")], height=11)
+        self._tbo_columnas(self.tv_tbo, "d")
         m.pack(fill="both", expand=True)
         self.tv_tbo.bind("<Double-1>", lambda _e: self._tbo_agregar())
         med = ttk.Frame(s1)
-        med.grid(row=0, column=1, padx=12)
-        self._boton(med, "Agregar  →", self._tbo_agregar).pack(fill="x", pady=3)
-        self._boton(med, "←  Quitar", self._tbo_quitar, "Gris").pack(fill="x", pady=3)
+        med.grid(row=0, column=1, padx=(12, 0), sticky="n", pady=(34, 0))
+        self._boton(med, "Agregar  ↓", self._tbo_agregar).pack(fill="x", pady=3)
+        self._boton(med, "Quitar  ↑", self._tbo_quitar, "Gris").pack(fill="x", pady=3)
         self._boton(med, "Limpiar", self._tbo_limpiar, "Gris").pack(fill="x", pady=3)
-        der = ttk.Frame(s1)
-        der.grid(row=0, column=2, sticky="nsew")
+        # Fila 2: TBO elegidos a la izquierda y opciones / exportación a la derecha.
+        abajo = ttk.Frame(s1)
+        abajo.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        der = ttk.Frame(abajo)
+        der.grid(row=0, column=0, sticky="nsew")
         self.lbl_tbo_n = ttk.Label(der, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_tbo_n.pack(anchor="w", pady=(0, 6))
-        m, self.tv_tbo_sel = tabla(der, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 280, "w")],
+        m, self.tv_tbo_sel = tabla(der, [("np", "N° de parte TBO", 130, "w"), ("d", "Descripción", 300, "w")],
                                    height=tbo.MAX_SELECCION)
+        self._tbo_columnas(self.tv_tbo_sel, "d")
         m.pack(fill="x")
         self.tv_tbo_sel.bind("<Double-1>", lambda _e: self._tbo_quitar())
+        opc = ttk.Frame(abajo)
+        opc.grid(row=0, column=1, sticky="nw", padx=(16, 0), pady=(28, 0))
         self.var_tbo_baja = tk.BooleanVar(value=bool(self.repo.get_config("tbo_baja", False)))
-        ttk.Checkbutton(der, text="Incluir coincidencia Baja", variable=self.var_tbo_baja,
-                        command=self._tbo_cambio).pack(anchor="w", pady=(10, 4))
-        b = ttk.Frame(der)
-        b.pack(anchor="w", pady=(4, 0))
-        self._boton(b, "Exportar Excel", lambda: self._tbo_exportar("excel"), "Verde").pack(side="left")
-        self._boton(b, "Exportar PDF", lambda: self._tbo_exportar("pdf"), "Naranja").pack(side="left", padx=6)
-        self._boton(b, "Importar Excel actualizado", self._tbo_importar, "Gris").pack(side="left")
-        self.lbl_tbo_origen = ttk.Label(der, text="", style="Nota.TLabel", wraplength=520, justify="left")
-        self.lbl_tbo_origen.pack(anchor="w", pady=(8, 0))
+        ttk.Checkbutton(opc, text="Incluir coincidencia Baja", variable=self.var_tbo_baja,
+                        command=self._tbo_cambio).pack(anchor="w", pady=(0, 6))
+        self._boton(opc, "Exportar Excel", lambda: self._tbo_exportar("excel"), "Verde").pack(fill="x", pady=2)
+        self._boton(opc, "Exportar PDF", lambda: self._tbo_exportar("pdf"), "Naranja").pack(fill="x", pady=2)
+        self._boton(opc, "Importar Excel actualizado", self._tbo_importar, "Gris").pack(fill="x", pady=2)
+        self.lbl_tbo_origen = ttk.Label(abajo, text="", style="Nota.TLabel", wraplength=700, justify="left")
+        self.lbl_tbo_origen.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        abajo.columnconfigure(0, weight=1)
         s1.columnconfigure(0, weight=1)
-        s1.columnconfigure(2, weight=1)
         self.s_tbo2 = self._seccion(p, "2. REPUESTOS ASOCIADOS POR TBO", "kit")
         self.s_tbo2.pack(fill="x", pady=6, padx=6)
         self.tbo2_marco = ttk.Frame(self.s_tbo2)
         self.tbo2_marco.pack(fill="x")
         self.s_tbo3 = self._seccion(p, "3. CONSOLIDADO SIN DUPLICADOS", "historial")
         self.s_tbo3.pack(fill="x", pady=6, padx=6)
+        ttk.Label(self.s_tbo3, text="Lista única para pedir: si un mismo repuesto aparece en varios de los TBO "
+                  "elegidos, se muestra una sola vez, con la suma de sus cantidades, la mejor coincidencia y en "
+                  "qué TBO se usa.", style="Nota.TLabel", wraplength=900, justify="left").pack(anchor="w",
+                                                                                             pady=(0, 6))
         self.tbo3_marco = ttk.Frame(self.s_tbo3)
         self.tbo3_marco.pack(fill="x")
+
+    @staticmethod
+    def _tbo_columnas(tv, flexible):
+        """Solo la columna `flexible` se estira o se encoge; las demás mantienen su ancho."""
+        for c in tv["columns"]:
+            tv.column(c, stretch=(c == flexible), minwidth=40 if c != flexible else 120)
 
     def _tbo_datos(self):
         if getattr(self, "_tbo_cache", None) is None:

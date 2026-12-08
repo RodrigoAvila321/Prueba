@@ -528,7 +528,7 @@ class EditorTabla(tk.Toplevel):
 class Desplazable(ttk.Frame):
     """Marco con desplazamiento vertical y horizontal."""
 
-    def __init__(self, parent):
+    def __init__(self, parent, ancho_min=1080):
         super().__init__(parent, style="Pagina.TFrame")
         self.canvas = tk.Canvas(self, highlightthickness=0, background=FONDO)
         sy = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
@@ -537,7 +537,7 @@ class Desplazable(ttk.Frame):
         self.interior.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self._win = self.canvas.create_window((0, 0), window=self.interior, anchor="nw")
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
-            self._win, width=max(e.width, 1080)))
+            self._win, width=max(e.width, ancho_min)))
         self.canvas.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         sy.grid(row=0, column=1, sticky="ns")
