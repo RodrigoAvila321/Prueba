@@ -54,6 +54,11 @@ TEXTO = """
 6. «Kits a solicitar»: kits y repuestos sueltos del período por fechas y del plazo en semanas. Un kit por PM según modelo y tipo; repuestos sueltos = cantidad por PM × N° de PM.
 7. «Kits PM» > «Exportar listado»: listado de repuestos sin duplicados con descripción, ubicación, dónde se usa y cantidad por tipo de PM.
 
+# F1. Carta de lubricación
+1. Al entrar toma el modelo del equipo elegido arriba y su PM actual sugerida; puede cambiar modelo y tipo de PM a mano («Usar equipo seleccionado» vuelve al equipo).
+2. «Aceites a cambiar en la PM»: sistemas con X en esa PM, con lubricante, N° de parte y cantidad, más el total de litros por lubricante. Los marcados DIÁLISIS se muestran en azul y no se cambian (no suman litros).
+3. «Carta completa»: la cartilla del modelo con la PM elegida en naranja. «Exportar PDF» genera una hoja para imprimir; «Importar carta actualizada» carga un Excel con el mismo formato (un bloque «CARTILLA DE MANTENIMIENTO <modelo>» por modelo, con la fila SISTEMA | LUBRICANTES | CANTIDAD | Número de parte | tipos de PM).
+
 # F2. Asociados TBO
 1. Arriba a la derecha del cuadro se indica cuántos TBO hay en el registro, cuántos tienen repuestos Alta o Media y cuántos no tienen asociados (en gris). Busque el TBO por N° de parte o descripción y agréguelo con doble clic o «Agregar». Se pueden elegir hasta 5; doble clic en la lista de elegidos lo quita.
 2. Para cada TBO se muestran los repuestos asociados y su coincidencia: Alta (verde) o Media (amarillo). Marque «Incluir coincidencia Baja» para ver también las de baja (gris). Doble clic en un repuesto muestra la observación completa.

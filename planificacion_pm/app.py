@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import openpyxl
 
-from . import TITULO, __version__, actualizar, exportar, reporte_horas, resumen_pdf, tbo, tema
+from . import TITULO, __version__, actualizar, carta, exportar, reporte_horas, resumen_pdf, tbo, tema
 from .acciones import Acciones
 from .db import PARAMS_DEF, Repositorio
 from .importar import extraer_hoja, importar_libro
@@ -354,11 +354,11 @@ class App(tk.Tk):
                ("Aceites", "aceite", "Cambios de aceite"), ("Proyección", "proyeccion", "Proyección de PM"),
                ("Proyección aceites", "litros", "Compra de aceites"), ("Aceites por semanas", "calendario", "Aceites por semanas"),
                ("Kits a solicitar", "kit", "Kits a solicitar"), ("Kits PM", "herramientas", "Kits PM"),
-               ("Asociados TBO", "lupa", "Asociados TBO"),
+               ("Carta de lubricación", "carta", "Carta de lubricación"), ("Asociados TBO", "lupa", "Asociados TBO"),
                ("Lecturas y programación", "reloj", "Lecturas y programación"),
                ("Configuración", "config", "Configuración"), ("Instrucciones", "ayuda", "Ayuda"))
     DESPLAZABLES = ("Panel", "Proyección aceites", "Aceites por semanas", "Kits a solicitar", "Configuración",
-                    "Asociados TBO")
+                    "Asociados TBO", "Carta de lubricación")
 
     def _construir(self):
         # ---- barra lateral
@@ -428,7 +428,7 @@ class App(tk.Tk):
                "Aceites por semanas": self._tab_semanas, "Kits a solicitar": self._tab_kits_sol,
                "Kits PM": self._tab_kits_pm, "Lecturas y programación": self._tab_lecturas,
                "Configuración": self._tab_config, "Instrucciones": self._tab_instrucciones,
-               "Asociados TBO": self._tab_tbo}
+               "Asociados TBO": self._tab_tbo, "Carta de lubricación": self._tab_carta}
         for nombre, _ic, _et in self.PAGINAS:
             self._latido()
             f = ttk.Frame(self.nb, style="Pagina.TFrame")
@@ -1783,6 +1783,231 @@ class App(tk.Tk):
         self._tras_exportar(f"Asociados TBO exportados ({len(r['bloques'])} TBO, {len(r['consolidado'])} repuestos "
                             f"sin duplicados):\n{ruta}", ruta)
 
+    # ------------------------------------------------------------ carta de lubricación
+    def _tab_carta(self, tab):
+        d = Desplazable(tab, ancho_min=900)
+        d.pack(fill="both", expand=True)
+        p = d.interior
+        self._carta_cache = None
+        self._carta_eq = None
+        s1 = self._seccion(p, "1. ELEGIR MODELO Y TIPO DE PM", "carta")
+        s1.pack(fill="x", pady=6, padx=6)
+        f = ttk.Frame(s1)
+        f.pack(fill="x")
+        ttk.Label(f, text="Modelo:").pack(side="left")
+        self.var_carta_mod = tk.StringVar()
+        self.cb_carta_mod = ttk.Combobox(f, textvariable=self.var_carta_mod, state="readonly", width=12,
+                                         font=(tema.FUENTE, 11, "bold"))
+        self.cb_carta_mod.pack(side="left", padx=(6, 18))
+        self.cb_carta_mod.bind("<<ComboboxSelected>>", lambda _e: self._carta_modelo_cambio())
+        ttk.Label(f, text="Tipo de PM:").pack(side="left")
+        self.var_carta_pm = tk.StringVar()
+        self.cb_carta_pm = ttk.Combobox(f, textvariable=self.var_carta_pm, state="readonly", width=10,
+                                        font=(tema.FUENTE, 11, "bold"))
+        self.cb_carta_pm.pack(side="left", padx=(6, 18))
+        self.cb_carta_pm.bind("<<ComboboxSelected>>", lambda _e: self._carta_mostrar())
+        self._boton(f, "Usar equipo seleccionado", self._carta_desde_equipo, "Gris").pack(side="left")
+        b = ttk.Frame(s1)
+        b.pack(anchor="w", pady=(10, 0))
+        self._boton(b, "Exportar PDF", self._carta_exportar, "Naranja").pack(side="left")
+        self._boton(b, "Importar carta actualizada", self._carta_importar, "Gris").pack(side="left", padx=6)
+        self.lbl_carta_eq = ttk.Label(s1, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
+        self.lbl_carta_eq.pack(anchor="w", pady=(10, 0))
+        self.lbl_carta_origen = ttk.Label(s1, text="", style="Nota.TLabel", wraplength=900, justify="left")
+        self.lbl_carta_origen.pack(anchor="w", pady=(4, 0))
+        self.s_carta2 = self._seccion(p, "2. ACEITES A CAMBIAR EN LA PM", "aceite")
+        self.s_carta2.pack(fill="x", pady=6, padx=6)
+        self.carta2_marco = ttk.Frame(self.s_carta2)
+        self.carta2_marco.pack(fill="x")
+        self.s_carta3 = self._seccion(p, "3. CARTA COMPLETA", "carta")
+        self.s_carta3.pack(fill="x", pady=6, padx=6)
+        self.carta3_marco = tk.Frame(self.s_carta3, background=tema.TARJETA)
+        self.carta3_marco.pack(fill="x")
+        ttk.Label(self.s_carta3, text="X = se cambia el aceite en esa PM · DIÁLISIS = se dializa, no se cambia · "
+                  "columna naranja = PM elegida.", style="Nota.TLabel").pack(anchor="w", pady=(8, 0))
+
+    def _carta_datos(self):
+        if self._carta_cache is None:
+            self._carta_cache = carta.cargar(self.repo)
+        return self._carta_cache
+
+    def _carta_modelo_actual(self):
+        return carta.modelo(self._carta_datos(), self.var_carta_mod.get())
+
+    def _carta_desde_equipo(self):
+        datos = self._carta_datos()
+        eq = self.eq
+        self._carta_eq = eq
+        if not eq or eq not in self.m.lista_equipos():
+            self.lbl_carta_eq.configure(text="")
+            return
+        mod = carta.modelo(datos, self.m.modelo_de(eq))
+        if mod is None:
+            self.lbl_carta_eq.configure(text=f"El modelo {self.m.modelo_de(eq)} del equipo {eq} no está en la carta.")
+            return
+        sug = self.m.estado(eq).get("sugerido")
+        tipo = carta.tipo_sugerido(mod, sug)
+        self.var_carta_mod.set(mod["modelo"])
+        self.cb_carta_pm.configure(values=[f"PM {t}" for t in mod["tipos"]])
+        self.var_carta_pm.set(f"PM {tipo}")
+        self._carta_mostrar()
+
+    def _carta_modelo_cambio(self):
+        mod = self._carta_modelo_actual()
+        if mod is None:
+            return
+        self.cb_carta_pm.configure(values=[f"PM {t}" for t in mod["tipos"]])
+        actual = parse_num(self.var_carta_pm.get().replace("PM", ""))
+        self.var_carta_pm.set(f"PM {carta.tipo_sugerido(mod, actual)}")
+        self._carta_mostrar()
+
+    def _refrescar_carta(self):
+        datos = self._carta_datos()
+        self.cb_carta_mod.configure(values=[m["modelo"] for m in datos["modelos"]])
+        org = ("Carta incluida en el programa" if datos.get("origen") == "incluido" else "Carta importada por usted")
+        self.lbl_carta_origen.configure(text=f"{org} · archivo «{datos.get('fuente', '')}» · "
+                                             + ", ".join(f"{m['modelo']} ({len(m['filas'])} sistemas)"
+                                                         for m in datos["modelos"]))
+        if self._carta_eq != self.eq or self._carta_modelo_actual() is None:
+            self._carta_desde_equipo()
+        if self._carta_modelo_actual() is None and datos["modelos"]:
+            self.var_carta_mod.set(datos["modelos"][0]["modelo"])
+            self._carta_modelo_cambio()
+            return
+        self._carta_mostrar()
+
+    def _carta_tipo(self, mod):
+        t = parse_num(self.var_carta_pm.get().replace("PM", ""))
+        return carta.tipo_sugerido(mod, t)
+
+    def _carta_mostrar(self):
+        mod = self._carta_modelo_actual()
+        for w in list(self.carta2_marco.winfo_children()) + list(self.carta3_marco.winfo_children()):
+            w.destroy()
+        if mod is None:
+            return
+        tipo = self._carta_tipo(mod)
+        r = carta.para_pm(mod, tipo)
+        self.s_carta2.configure(text=f"2. ACEITES A CAMBIAR EN LA PM {tipo} · {mod['modelo']} · "
+                                     f"{len(r['cambios'])} sistemas · {fmt_num(r['total_litros'])} L")
+        self.s_carta3.configure(text=f"3. CARTA COMPLETA {mod['modelo']} · {mod['titulo']}")
+        # ---- lista de la PM y total por lubricante
+        izq, der = ttk.Frame(self.carta2_marco), ttk.Frame(self.carta2_marco)
+        izq.pack(fill="x")
+        der.pack(anchor="w", pady=(12, 0))
+        filas = [[f["sistema"], f["lubricante"], f["parte"], f"{fmt_num(f['cantidad'])} L"] for f in r["cambios"]]
+        tags = ["verde"] * len(filas)
+        filas += [[f["sistema"], f["lubricante"], f["parte"], "Diálisis (no se cambia)"] for f in r["dialisis"]]
+        tags += ["azul"] * len(r["dialisis"])
+        filas += [[f["sistema"], f["lubricante"], f["parte"], f["marcas"].get(str(tipo), "")] for f in r["notas"]]
+        tags += ["amarillo"] * len(r["notas"])
+        m, tv = tabla(izq, [("s", "Sistema", 215, "w"), ("l", "Lubricante", 205, "w"), ("p", "N° de parte", 90, "center"),
+                            ("c", "Cantidad", 150, "center")], height=max(1, len(filas)))
+        self._tbo_columnas(tv, "l")
+        tv.tag_configure("azul", background="#DCEAF7", foreground="#1F4E79")
+        m.pack(fill="x")
+        llenar(tv, filas, tags)
+        filas_t = [[x["lubricante"], x["parte"], str(x["sistemas"]), f"{fmt_num(x['litros'])} L"] for x in r["totales"]]
+        filas_t.append(["TOTAL", "", str(len(r["cambios"])), f"{fmt_num(r['total_litros'])} L"])
+        ttk.Label(der, text="Total por lubricante", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY
+                  ).pack(anchor="w", pady=(0, 4))
+        m, tv = tabla(der, [("l", "Lubricante", 195, "w"), ("p", "N° de parte", 85, "center"),
+                            ("n", "Sistemas", 65, "center"), ("t", "Litros", 80, "center")], height=len(filas_t))
+        m.pack(fill="x")
+        llenar(tv, filas_t, [""] * (len(filas_t) - 1) + ["total"])
+        # ---- carta completa (cuadrícula con colores por celda)
+        g = self.carta3_marco
+        enc = ["Sistema", "Lubricante", "Cantidad", "N° de parte"] + [f"PM {t}" for t in mod["tipos"]]
+        anchos = [24, 24, 8, 10] + [9] * len(mod["tipos"])
+        for j, (txt, an) in enumerate(zip(enc, anchos)):
+            sel = j >= 4 and mod["tipos"][j - 4] == tipo
+            tk.Label(g, text=txt, width=an, background=tema.ACENTO if sel else tema.NAVY2, foreground="#FFFFFF",
+                     font=(tema.FUENTE, 10, "bold"), padx=6, pady=7, anchor="w" if j < 2 else "center"
+                     ).grid(row=0, column=j, sticky="nsew", padx=(0, 1), pady=(0, 1))
+        for i, f in enumerate(mod["filas"], start=1):
+            fondo = "#FFFFFF" if i % 2 else "#F5F8FB"
+            celdas = [(f["sistema"], fondo, tema.NAVY, "bold"), (f["lubricante"], f["color"] or fondo, "#1F2A37", ""),
+                      (f"{fmt_num(f['cantidad'])} L" if f["cantidad"] is not None else "-", fondo, "#1F2A37", ""),
+                      (f["parte"], fondo, "#1F2A37", "")]
+            for t in mod["tipos"]:
+                v = f["marcas"].get(str(t), "")
+                k = carta.tipo_marca(v)
+                if k == "cambio":
+                    c = ("X", "#DFF3E6", tema.VERDE, "bold")
+                elif k == "dialisis":
+                    c = ("DIÁLISIS", "#DCEAF7", "#1F6FB2", "bold")
+                else:
+                    c = (v, "#FDEBD8" if t == tipo else fondo, "#7A5200", "")
+                if t == tipo and k:
+                    c = (c[0], {"cambio": "#BFE8CC", "dialisis": "#C3DBF2"}.get(k, "#FFE3C2"), c[2], "bold")
+                celdas.append(c)
+            for j, ((txt, bg, fg, peso), an) in enumerate(zip(celdas, anchos)):
+                tk.Label(g, text=txt, width=an, background=bg, foreground=fg, padx=6, pady=5,
+                         font=(tema.FUENTE, 10, peso) if peso else (tema.FUENTE, 10),
+                         anchor="w" if j < 2 else "center").grid(row=i, column=j, sticky="nsew", padx=(0, 1),
+                                                                  pady=(0, 1))
+        g.configure(background="#D8E0E9")
+        for j in range(len(enc)):
+            g.columnconfigure(j, weight=3 if j < 2 else 1)
+        self._carta_texto_equipo(mod, tipo)
+
+    def _carta_texto_equipo(self, mod, tipo):
+        eq = self.eq
+        if not eq or eq not in self.m.lista_equipos():
+            self.lbl_carta_eq.configure(text="")
+            return
+        mod_eq = carta.modelo(self._carta_datos(), self.m.modelo_de(eq))
+        sug = self.m.estado(eq).get("sugerido")
+        txt = f"Equipo {eq} · modelo {self.m.modelo_de(eq)} · PM actual sugerida: PM {fmt_tipo(sug)}"
+        if mod_eq is None:
+            txt += " · este modelo no está en la carta"
+        elif mod_eq is not mod or carta.tipo_sugerido(mod_eq, sug) != tipo:
+            txt += f"  —  está viendo {mod['modelo']} · PM {tipo} («Usar equipo seleccionado» vuelve al equipo)"
+        elif not (es_num(sug) and int(float(sug)) == tipo):
+            txt += f" (se muestra PM {tipo})"
+        self.lbl_carta_eq.configure(text=txt)
+
+    def _carta_exportar(self):
+        mod = self._carta_modelo_actual()
+        if mod is None:
+            self.ui.aviso("Elija un modelo de la carta.")
+            return
+        tipo = self._carta_tipo(mod)
+        nombre = f"Carta_lubricacion_{mod['modelo']}_PM{tipo}_{self.m.hoy:%d-%m-%Y}.pdf"
+        ruta = filedialog.asksaveasfilename(parent=self, title="Exportar carta de lubricación a PDF",
+                                            initialfile=nombre, initialdir=str(self.ruta_db.parent),
+                                            defaultextension=".pdf", filetypes=[("Documento PDF", "*.pdf")])
+        if not ruta:
+            return
+        if not ruta.lower().endswith(".pdf"):
+            ruta += ".pdf"
+        try:
+            from .reporte_carta import exportar_carta_pdf
+            r = exportar_carta_pdf(mod, tipo, ruta, self.acc.usuario(), self._carta_datos().get("fuente", ""))
+        except Exception as ex:
+            self._error_export(ex)
+            return
+        self._tras_exportar(f"Carta de lubricación exportada ({mod['modelo']} · PM {tipo}: {len(r['cambios'])} "
+                            f"aceites a cambiar, {fmt_num(r['total_litros'])} L):\n{ruta}", ruta)
+
+    def _carta_importar(self):
+        ruta = filedialog.askopenfilename(parent=self, title="Excel con la carta de lubricación",
+                                          filetypes=[("Libro de Excel", "*.xlsx *.xlsm")])
+        if not ruta:
+            return
+        try:
+            d = carta.leer_excel(ruta)
+        except Exception as ex:
+            self.ui.error(f"No fue posible leer la carta.\nDetalle: {ex}")
+            return
+        self.repo.set_config("carta_datos", d)
+        self._carta_cache = None
+        self._carta_eq = None
+        self._refrescar_carta()
+        self.ui.info("Carta de lubricación importada: " + ", ".join(
+            f"{m['modelo']} ({len(m['filas'])} sistemas, PM {' / '.join(str(t) for t in m['tipos'])})"
+            for m in d["modelos"]) + ".")
+
     def _reporte_horas(self):
         eqs = [(eq, f"{self.m.modelo_de(eq)}  ·  PM {fmt_tipo(self.m.estado(eq)['sugerido'])}"
                     + (f" programada {fmt_fecha(self.m.estado(eq)['fprog'])}" if self.m.estado(eq)["fprog"]
@@ -2073,7 +2298,8 @@ class App(tk.Tk):
                            ("Proyección aceites", self._refrescar_proy_aceites),
                            ("Aceites por semanas", self._refrescar_semanas), ("Kits a solicitar", self._refrescar_kits_sol),
                            ("Kits PM", self._refrescar_kits_pm), ("Lecturas", self._refrescar_lecturas),
-                           ("Configuración", self._refrescar_config), ("Asociados TBO", self._refrescar_tbo)):
+                           ("Configuración", self._refrescar_config), ("Asociados TBO", self._refrescar_tbo),
+                           ("Carta de lubricación", self._refrescar_carta)):
             self._latido()
             try:
                 fn()

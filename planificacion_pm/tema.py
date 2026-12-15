@@ -188,6 +188,12 @@ def dibujar(nombre: str, color="#FFFFFF") -> Image.Image:
         d.line((150, 150, 226, 226), fill=c, width=34)
         d.ellipse((208, 208, 240, 240), fill=c)
         _engranaje(d, 100, 100, 44, 34, 14, 8, c)
+    elif nombre == "carta":
+        d.rounded_rectangle((40, 36, 216, 236), radius=20, outline=c, width=18)
+        d.rounded_rectangle((90, 16, 166, 62), radius=12, fill=c)
+        d.polygon([(128, 86), (88, 150), (168, 150)], fill=c)
+        d.ellipse((86, 118, 170, 202), fill=c)
+        d.ellipse((108, 150, 124, 178), fill=T)
     elif nombre == "camion":
         d.rounded_rectangle((20, 70, 160, 180), radius=10, fill=c)
         d.polygon([(166, 100), (210, 100), (236, 140), (236, 180), (166, 180)], fill=c)

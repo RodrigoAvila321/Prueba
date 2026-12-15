@@ -280,3 +280,37 @@ def test_solicitud_considera_cambios_posteriores(tmp_path):
     assert filas["Muestra Motor"] == ("SI", 620, 120)
     assert filas["Muestra Hidráulico"] == ("NO", 700, 200)          # 700 h de hoy − 500 h de la PM
     assert "Cambios posteriores: Motor a 620 h el 05-02-2026" in ws["G21"].value
+
+
+def test_carta_lubricacion(tmp_path):
+    from planificacion_pm import carta
+    from planificacion_pm.reporte_carta import exportar_carta_pdf
+    # Datos incluidos (Libro1): DR412i PM 1000 = 11 sistemas, el hidráulico se cambia y en PM 250 va a diálisis.
+    d = carta.cargar(None)
+    dr = carta.modelo(d, "DR 412i")
+    assert dr["tipos"] == [250, 500, 1000, 2000] and len(dr["filas"]) == 12
+    r = carta.para_pm(dr, 1000)
+    assert len(r["cambios"]) == 11 and r["total_litros"] == 1942
+    assert [f["sistema"] for f in carta.para_pm(dr, 250)["dialisis"]] == ["HIDRAULICO"]
+    assert carta.tipo_sugerido(dr, 1500) == 1000 and carta.tipo_sugerido(dr, 2000) == 2000
+    # Importar un Excel con el mismo formato
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws["A1"], ws["B2"] = "CARTILLA DE MANTENIMIENTO M1", "CAMBIO DE ACEITES M1"
+    for c, v in enumerate(["SISTEMA", "LUBRICANTES", "CANTIDAD", "Número de parte", 250, 500], start=1):
+        ws.cell(3, c, v)
+    ws.append(["MOTOR", "ACEITE A", 40, "P-1", "X", "X"])
+    ws.append(["HIDRAULICO", "ACEITE B", 300, "P-2", "DIALISIS", "X"])
+    ws.append(["MANDO", "ACEITE A", 10, "P-1", None, "X"])
+    wb.save(tmp_path / "c.xlsx")
+    d2 = carta.leer_excel(tmp_path / "c.xlsx")
+    m1 = carta.modelo(d2, "m1")
+    r = carta.para_pm(m1, 500)
+    assert d2["fuente"] == "c.xlsx" and len(r["cambios"]) == 3
+    assert [(x["parte"], x["litros"]) for x in r["totales"]] == [("P-1", 50.0), ("P-2", 300.0)]
+    assert [f["sistema"] for f in carta.para_pm(m1, 250)["dialisis"]] == ["HIDRAULICO"]
+    rep = Repositorio(tmp_path / "t.db")
+    rep.set_config("carta_datos", d2)
+    assert carta.cargar(rep)["origen"] == "importado"
+    exportar_carta_pdf(dr, 1000, str(tmp_path / "c.pdf"), "u", d["fuente"])
+    assert (tmp_path / "c.pdf").read_bytes()[:4] == b"%PDF"
