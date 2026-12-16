@@ -429,3 +429,46 @@ def test_tbo_filtros_estado_y_procedimiento(tmp_path):
     assert nps(proc="Sin procedimiento") == ["TBO-B"] and nps(proc="Sin registro (—)") == []
     assert nps(estado="Vencido", proc="Sin procedimiento") == []
     assert tbo.nombre_estado("PRÓXIMO") == "Próximo" and tbo.nombre_estado("VENCIDO") == "Vencido"
+
+
+def test_tbo_stock_bodega(tmp_path):
+    from planificacion_pm import tbo, tbo_analisis as ta
+    from planificacion_pm.exportar import exportar_tbo_excel
+    from planificacion_pm.reporte_tbo import exportar_tbo_pdf
+    _libros_tbo(tmp_path)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "CONSULTA"
+    ws.append(["CONSULTA DE STOCK - BODEGA"])
+    ws.append(["Actualizado: hoy"])
+    ws.append([])
+    ws.append(["N/P", "DESCRIPCION", "UBICACION", "UNIDAD", "STOCK ACTUAL", "CONDICION", "N/P EQUIVALENTES"])
+    ws.append(["TBO-A", "BOMBA", "1A1", "UN", 0, "VIGENTE", "TBO-A9 (stock 2, 3B4)"])
+    ws.append(["PERNO-1", "CAPSCREW", "1D2", "UN", 5, "VIGENTE", ""])
+    ws.append(["SELLO-0", "O-RING", "1F1", "UN", 4, "SUPERSEDIDO -> SELLO-1", ""])
+    wb.save(tmp_path / "stock.xlsx")
+    st = ta.leer_stock(tmp_path / "stock.xlsx")
+    assert len(st["filas"]) == 3 and st["filas"][2]["reemplazo"] == "SELLO-1"
+    idx = ta.indice_stock(st)
+    a = ta.stock_de("TBO-A", idx)
+    assert a["stock"] == 0 and a["equiv_stock"] == 2 and a["total"] == 2
+    assert ta.texto_stock(a) == "0 (1A1) · +2 equiv. (TBO-A9)"
+    s1 = ta.stock_de("SELLO-1", idx)                      # no está, pero su supersedido sí
+    assert not s1["en_bodega"] and s1["total"] == 4 and ta.cumple_stock(s1, "Con stock")
+    assert ta.texto_stock(ta.stock_de("NADA", idx)) == "No está en bodega"
+    r = Repositorio(tmp_path / "t.db")
+    r.set_config("tbo_datos", ta.analizar(ta.leer_registro(tmp_path / "reg.xlsx"),
+                                          ta.leer_proyeccion(tmp_path / "proy.xlsx")))
+    r.set_config("tbo_fuente_stock", st)
+    d = tbo.cargar(r)
+    assert [t["np"] for t in tbo.buscar(d, "", stock="Con stock")] == ["TBO-A"]
+    assert [t["np"] for t in tbo.buscar(d, "", stock="No está en bodega")] == ["TBO-B"]
+    res = tbo.consultar(d, ["TBO-A"], incluir_baja=True)
+    assert res["con_stock"] and res["bloques"][0]["stock"]["total"] == 2
+    cons = {c["np"]: c for c in res["consolidado"]}
+    assert cons["PERNO-1"]["faltante"] == 3            # cantidad típica 8 − stock 5
+    assert cons["SELLO-1"]["faltante"] == 0            # 2 pedidos, 4 en su supersedido
+    exportar_tbo_excel(res, str(tmp_path / "t.xlsx"), "u")
+    assert openpyxl.load_workbook(tmp_path / "t.xlsx")["Consolidado"]["J6"].value == "Faltante"
+    exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", d["fuente"])
+    assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"

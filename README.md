@@ -89,7 +89,7 @@ son solo de Windows. Para probarla en otro sistema sin compilar: `PLANPM_DEMO=1 
 | Hojas **Lecturas** y **Programación** | Pestaña **Lecturas y programación** |
 | Hoja **Configuración** | Pestaña **Configuración** (parámetros y tablas editables, respaldo, reimportación) |
 | Cartilla **Libro1.xlsx** (carta de lubricación) | Pestaña **Carta de lubricación**: aceites a cambiar según modelo y tipo de PM (diálisis aparte), carta completa y PDF para imprimir; «Importar carta actualizada» reemplaza los datos incluidos |
-| Libros **Registro_total_de_consumos**, **Proyeccion_TBO** y **NP_vencidos** | Pestaña **Actualizar datos TBO** (carga de los 3 archivos, datos solo locales) y pestaña **Asociados TBO**: todos los TBO de la proyección, marca CPH, estado del procedimiento, repuestos asociados recalculados (mismo día y equipo; Alta / Media / Baja) por TBO y consolidado; exporta a Excel y PDF |
+| Libros **Registro_total_de_consumos**, **Proyeccion_TBO** y **NP_vencidos** y **CONSULTA_STOCK_BODEGA** | Pestaña **Actualizar datos TBO** (carga de los 4 archivos, datos solo locales) y pestaña **Asociados TBO**: todos los TBO de la proyección, marca CPH, estado del procedimiento, stock en bodega (con equivalentes y faltante), repuestos asociados recalculados (mismo día y equipo; Alta / Media / Baja) por TBO y consolidado; exporta a Excel y PDF |
 | _(nuevo)_ | **Reporte horas a PM (PDF)**: equipos elegidos, horas que faltan para la PM programada |
 | _(nuevo)_ | **Inventario y pedidos** en Aceites por semanas: stock (L), solicitado y en tránsito (tarros) se descuentan de lo que hay que pedir |
 | _(nuevo)_ | **Precios por tarro** (Configuración) con Total $ en Compra de aceites y Aceites por semanas |

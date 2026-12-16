@@ -396,3 +396,138 @@ def lineas_ficha(f: dict) -> list[tuple[str, str]]:
     else:
         claves = [("Descripción", "desc"), ("Motivo", "motivo")]
     return [(et, f.get(k, "") or "-") for et, k in claves]
+
+
+# ------------------------------------------------------------------ stock de bodega
+def _equivalentes_txt(v) -> list[tuple[str, float | None, str]]:
+    """«031122-053 (stock 0, SIN UBIC.) | 42206630» -> [(np, stock anotado o None, ubicación anotada)]."""
+    out = []
+    for tok in re.split(r"[|;]", _txt(v)):
+        tok = tok.strip()
+        if not tok:
+            continue
+        m = re.match(r"([^(]+?)\s*(?:\((.*)\))?$", tok)
+        np_ = np_txt(m.group(1)) if m else np_txt(tok)
+        st, ub = None, ""
+        if m and m.group(2):
+            ms = re.search(r"stock\s*([\d.,]+)", m.group(2), re.I)
+            if ms:
+                st = float(ms.group(1).replace(".", "").replace(",", ".")) if "," in ms.group(1) else float(ms.group(1))
+            partes = [p.strip() for p in m.group(2).split(",")]
+            ub = next((p for p in partes if not p.lower().startswith("stock")), "")
+        if np_:
+            out.append((np_, st, ub))
+    return out
+
+
+def leer_stock(ruta) -> dict:
+    wb = openpyxl.load_workbook(ruta, data_only=True, read_only=True)
+    ws = wb["CONSULTA"] if "CONSULTA" in wb.sheetnames else wb.worksheets[0]
+    filas_it = ws.iter_rows(values_only=True)
+    enc = None
+    for _ in range(10):
+        r = next(filas_it, None)
+        if r is None:
+            break
+        t = [_txt(x).lower() for x in r]
+        if any(x in ("n/p", "np", "n° parte") for x in t) and any("stock" in x for x in t):
+            enc = t
+            break
+    if enc is None:
+        wb.close()
+        raise ValueError("No se encontró la fila de encabezados (N/P … STOCK ACTUAL) en la consulta de stock.")
+
+    def idx(*claves, obligatoria=True):
+        for q in claves:
+            for i, k in enumerate(enc):
+                if k == q or (len(q) > 3 and q in k):
+                    return i
+        if obligatoria:
+            raise ValueError(f"La consulta de stock no tiene la columna {claves[0].upper()}.")
+        return None
+    i_np, i_st = idx("n/p", "np", "n° parte"), idx("stock actual", "stock")
+    i_d, i_u = idx("descripcion", "descripción", obligatoria=False), idx("ubicacion", "ubicación", obligatoria=False)
+    i_un, i_c = idx("unidad", obligatoria=False), idx("condicion", "condición", obligatoria=False)
+    i_eq = idx("equivalentes", obligatoria=False)
+    g = lambda r, i: r[i] if i is not None and i < len(r) else None  # noqa: E731
+    filas = []
+    for r in filas_it:
+        np_ = np_txt(g(r, i_np))
+        if not np_:
+            continue
+        cond = _txt(g(r, i_c))
+        reemplazo = np_txt(cond.split("->", 1)[1]) if "->" in cond else ""
+        filas.append({"np": np_, "desc": _txt(g(r, i_d)), "ubic": _txt(g(r, i_u)), "unidad": _txt(g(r, i_un)),
+                      "stock": float(g(r, i_st)) if es_num(g(r, i_st)) else 0.0, "condicion": cond,
+                      "reemplazo": reemplazo, "equiv": [list(e) for e in _equivalentes_txt(g(r, i_eq))]})
+    wb.close()
+    if not filas:
+        raise ValueError("La consulta de stock no tiene N° de parte.")
+    return {"filas": filas, "fuente": _nombre(ruta)}
+
+
+def indice_stock(stock: dict | None) -> dict:
+    """{'fila': np -> fila, 'eq': np -> {equivalentes (ambos sentidos)}, 'anotado': np -> (stock, ubic)}."""
+    if not stock:
+        return {}
+    fila, eq, anot = {}, defaultdict(set), {}
+    for f in stock["filas"]:
+        fila[f["np"]] = f
+    for f in stock["filas"]:
+        otros = {e[0] for e in f["equiv"]} | ({f["reemplazo"]} if f["reemplazo"] else set())
+        for o in otros - {f["np"]}:
+            eq[f["np"]].add(o)
+            eq[o].add(f["np"])
+        for np_, st, ub in f["equiv"]:
+            if np_ not in fila and st is not None:
+                anot[np_] = (st, ub)
+    return {"fila": fila, "eq": eq, "anotado": anot}
+
+
+def stock_de(np_: str, idx: dict, alias=()) -> dict | None:
+    """Stock del N° exacto y de sus equivalentes (los alias del TBO cuentan como equivalentes)."""
+    if not idx:
+        return None
+    f = idx["fila"].get(np_)
+    otros = (set(idx["eq"].get(np_, set())) | set(alias)) - {np_}
+    for a in alias:
+        otros |= idx["eq"].get(a, set())
+    otros.discard(np_)
+    equiv = []
+    for o in sorted(otros):
+        fo = idx["fila"].get(o)
+        if fo:
+            equiv.append({"np": o, "stock": fo["stock"], "ubic": fo["ubic"]})
+        elif o in idx["anotado"]:
+            st, ub = idx["anotado"][o]
+            equiv.append({"np": o, "stock": st, "ubic": ub})
+    propio = f["stock"] if f else None
+    eq_st = sum(e["stock"] or 0 for e in equiv)
+    return {"en_bodega": f is not None, "stock": propio, "ubic": f["ubic"] if f else "",
+            "unidad": f["unidad"] if f else "", "condicion": f["condicion"] if f else "", "equiv": equiv,
+            "equiv_stock": eq_st, "total": (propio or 0) + eq_st, "conocido": f is not None or bool(equiv)}
+
+
+def texto_stock(s: dict | None, ubic: bool = True) -> str:
+    """«1 (1E4)», «0 · +2 equiv.», «No está en bodega»."""
+    if s is None:
+        return ""
+    if not s["conocido"]:
+        return "No está en bodega"
+    base = (f"{_fmt(s['stock'])}" + (f" ({s['ubic']})" if ubic and s["ubic"] else "")) if s["en_bodega"] else "—"
+    if s["equiv_stock"]:
+        con = [e["np"] for e in s["equiv"] if e["stock"]]
+        base += f" · +{_fmt(s['equiv_stock'])} equiv. ({', '.join(con[:2])}{'…' if len(con) > 2 else ''})"
+    return base
+
+
+def cumple_stock(s: dict | None, filtro: str) -> bool:
+    if not filtro or filtro == "Todos":
+        return True
+    if s is None:
+        return False
+    if filtro == "Con stock":
+        return s["total"] > 0
+    if filtro == "Sin stock":
+        return s["conocido"] and s["total"] <= 0
+    return not s["conocido"]                       # «No está en bodega»

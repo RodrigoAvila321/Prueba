@@ -801,14 +801,22 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
     _nota(ws, "A3", "Relación: Alta y Media" + (" y Baja" if r["incluir_baja"] else "") + ". Cantidad total = suma de "
           "las cantidades típicas en cada TBO; si un repuesto se repite se muestra su mejor relación.")
     _nota(ws, "A4", f"Exportado el {dt.datetime.now():%d-%m-%Y %H:%M} por {usuario}")
+    from .tbo_analisis import texto_stock
+    stk = bool(r.get("con_stock"))
     hdr = ["NP asociado", "Descripción", "Tipo de repuesto", "Cantidad total", "Mejor relación",
-           "% máx. de coincidencia", "Se usa en (TBO)"]
+           "% máx. de coincidencia", "Se usa en (TBO)"] + (["Stock bodega", "Ubicación", "Faltante"] if stk else [])
+    ncol = len(hdr)
     for j, h in enumerate(hdr):
         ws.cell(6, 1 + j, h)
+    rojo = PatternFill("solid", fgColor="FADBD8")
     for i, c in enumerate(r["consolidado"]):
         fila = 7 + i
+        extra = []
+        if stk:
+            st = c.get("stock")
+            extra = [texto_stock(st, ubic=False), (st or {}).get("ubic", ""), c.get("faltante")]
         for j, v in enumerate([c["np"], c["desc"], c["tipo"], c["cantidad"], c["relacion"], c["pct_max"],
-                               ", ".join(c["tbos"])]):
+                               ", ".join(c["tbos"])] + extra):
             ws.cell(fila, 1 + j, v)
         ws.cell(fila, 1).number_format = "@"
         pintar_rel(ws, fila, 5, c["relacion"])
@@ -816,31 +824,41 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
     ws.cell(r_tot, 1, f"TOTAL ({len(r['consolidado'])} repuestos · Alta {r['total_alta']} · Media {r['total_media']}"
             + (f" · Baja {r['total_baja']}" if r["incluir_baja"] else "") + ")")
     ws.cell(r_tot, 4, sum(c["cantidad"] for c in r["consolidado"]))
-    formato_tabla(ws, 6, 1, r_tot, 7)
+    if stk:
+        ws.cell(r_tot, 10, sum(c.get("faltante") or 0 for c in r["consolidado"]))
+    formato_tabla(ws, 6, 1, r_tot, ncol)
     for k in range(7, r_tot):
         pintar_rel(ws, k, 5, ws.cell(k, 5).value)
         ws.cell(k, 7).alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        if stk and (ws.cell(k, 10).value or 0) > 0:
+            ws.cell(k, 10).fill = rojo
+            ws.cell(k, 10).font = Font(name="Arial", size=10, bold=True, color="A12A2A")
     _formato_num(ws, 7, 4, r_tot, 4, '#,##0.##')
     _formato_num(ws, 7, 6, r_tot - 1, 6, "0%")
-    _anchos(ws, {"A": 16, "B": 36, "C": 22, "D": 14, "E": 14, "F": 16, "G": 48})
+    if stk:
+        _formato_num(ws, 7, 10, r_tot, 10, '#,##0.##')
+    _anchos(ws, {"A": 16, "B": 36, "C": 22, "D": 14, "E": 14, "F": 16, "G": 48, "H": 18, "I": 12, "J": 11})
     ws.freeze_panes = "A7"
 
     ws2 = _hoja(wb, "Por TBO")
     _titulo(ws2, "A1", "REPUESTOS ASOCIADOS POR TBO", 13)
     hdr = ["NP asociado", "Descripción", "Tipo de repuesto", "Cantidad típica", "Veces juntos", "Cambios del TBO",
-           "% de coincidencia", "Veces sobre lo esperable", "Relación", "Observación"]
+           "% de coincidencia", "Veces sobre lo esperable", "Relación"] + (["Stock bodega", "Ubicación"] if stk else []) \
+        + ["Observación"]
+    n2 = len(hdr)
     fila = 3
     for b in r["bloques"]:
         rs = b["resumen"]
         c = ws2.cell(fila, 1, f"{b['np']} · {b['desc']}" + ("   [CPH]" if b.get("cph") else "")
                      + (f"   {b['categoria']}" if b.get("categoria") else ""))
         c.font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
-        for col in range(1, 11):
+        for col in range(1, n2 + 1):
             ws2.cell(fila, col).fill = PatternFill("solid", fgColor=AZUL)
         _nota(ws2, f"A{fila + 1}", f"Equipos: {rs['equipos'] or '-'} · Cambios registrados: {fmt_tipo(rs['cambios'])}"
               + (f" · {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
               + f" · Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}" if r["incluir_baja"]
-                                                                  else ""))
+                                                                  else "")
+              + (f" · Stock en bodega del TBO: {texto_stock(b.get('stock')) or '-'}" if stk else ""))
         fila += 2
         fila = _ficha_proc_excel(ws2, fila, b)
         fila += 1
@@ -852,19 +870,22 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
             ws2.cell(fila, 1 + j, h)
         for i, f in enumerate(b["filas"]):
             k = fila + 1 + i
+            extra = [texto_stock(f.get("stock"), ubic=False), (f.get("stock") or {}).get("ubic", "")] if stk else []
             for j, v in enumerate([f["np"], f["desc"], f["tipo"], f["cantidad"], f["juntos"], f["cambios"], f["pct"],
-                                   f["veces_esperable"], f["relacion"], f["obs"]]):
+                                   f["veces_esperable"], f["relacion"]] + extra + [f["obs"]]):
                 ws2.cell(k, 1 + j, v)
             ws2.cell(k, 1).number_format = "@"
         fin = fila + len(b["filas"])
-        formato_tabla(ws2, fila, 1, fin, 10, 0)
+        formato_tabla(ws2, fila, 1, fin, n2, 0)
         for k in range(fila + 1, fin + 1):
             pintar_rel(ws2, k, 9, ws2.cell(k, 9).value)
-            ws2.cell(k, 10).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            ws2.cell(k, n2).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
             ws2.row_dimensions[k].height = 64
         _formato_num(ws2, fila + 1, 7, fin, 7, "0%")
         _formato_num(ws2, fila + 1, 8, fin, 8, "#,##0.0")
         fila = fin + 3
-    _anchos(ws2, {"A": 16, "B": 32, "C": 20, "D": 11, "E": 10, "F": 11, "G": 12, "H": 12, "I": 10, "J": 80})
+    _anchos(ws2, {"A": 16, "B": 32, "C": 20, "D": 11, "E": 10, "F": 11, "G": 12, "H": 12, "I": 10, "J": 80}
+            if not stk else {"A": 16, "B": 32, "C": 20, "D": 11, "E": 10, "F": 11, "G": 12, "H": 12, "I": 10,
+                             "J": 16, "K": 11, "L": 80})
     wb.active = 0
     wb.save(ruta)

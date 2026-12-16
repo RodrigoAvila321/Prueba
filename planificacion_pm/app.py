@@ -1578,12 +1578,18 @@ class App(tk.Tk):
         cb = ttk.Combobox(ff, textvariable=self.var_tbo_proc, values=tbo.FILTROS_PROC, state="readonly", width=20)
         cb.pack(side="left", padx=(6, 16))
         cb.bind("<<ComboboxSelected>>", lambda _e: self._tbo_lista())
+        ttk.Label(ff, text="Stock:").pack(side="left")
+        self.var_tbo_stock = tk.StringVar(value="Todos")
+        cb = ttk.Combobox(ff, textvariable=self.var_tbo_stock, values=tbo.FILTROS_STOCK, state="readonly", width=16)
+        cb.pack(side="left", padx=(6, 16))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._tbo_lista())
         self._boton(ff, "Quitar filtros", self._tbo_sin_filtros, "Gris").pack(side="left")
         self.lbl_tbo_total = ttk.Label(izq, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_tbo_total.pack(anchor="e", pady=(0, 4))
         m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
                                      ("c", "CPH", 50, "center"), ("a", "Alta", 45, "center"), ("m", "Media", 50, "center"),
-                                     ("e", "Estado", 230, "w"), ("p", "Procedimiento", 190, "w")], height=11)
+                                     ("s", "Stock bodega", 150, "w"), ("e", "Estado", 220, "w"),
+                                     ("p", "Procedimiento", 180, "w")], height=11)
         self._tbo_columnas(self.tv_tbo, "d")
         for tag, bg in (("p_con", "#DFF3E6"), ("p_por", "#FFF1CC"), ("p_sin", "#FADBD8")):
             self.tv_tbo.tag_configure(tag, background=bg)
@@ -1650,13 +1656,14 @@ class App(tk.Tk):
     def _tbo_lista(self):
         datos = self._tbo_datos()
         self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get(), bool(self.var_tbo_cph.get()),
-                                        self.var_tbo_est.get(), self.var_tbo_proc.get())
+                                        self.var_tbo_est.get(), self.var_tbo_proc.get(), self.var_tbo_stock.get())
         filas, tags = [], []
         marca = {"Con procedimiento": "p_con", "Por confirmar": "p_por", "Sin procedimiento": "p_sin"}
         for i, t in enumerate(self._tbo_visibles):
             c = self._tbo_cuenta.get(t["np"], {})
             filas.append([t["np"], t["desc"], "CPH" if t.get("cph") else "", str(c.get("Alta", 0)),
-                          str(c.get("Media", 0)), tbo.texto_estado(t), t.get("proc", "")])
+                          str(c.get("Media", 0)), ta.texto_stock(t.get("stock")), tbo.texto_estado(t),
+                          t.get("proc", "")])
             tg = []
             if marca.get(t.get("proc")):
                 tg.append(marca[t["proc"]])
@@ -1679,6 +1686,7 @@ class App(tk.Tk):
     def _tbo_sin_filtros(self):
         self.var_tbo_est.set("Todos")
         self.var_tbo_proc.set("Todos")
+        self.var_tbo_stock.set("Todos")
         self.var_tbo_cph.set(False)
         self.var_tbo_buscar.set("")
         self._tbo_lista()
@@ -1742,7 +1750,10 @@ class App(tk.Tk):
         tags_rel = {"Alta": "verde", "Media": "amarillo", "Baja": "gris"}
         cols = [("np", "NP asociado", 110, "w"), ("d", "Descripción", 220, "w"), ("t", "Tipo de repuesto", 130, "w"),
                 ("c", "Cant. típica", 80, "center"), ("j", "Veces juntos", 105, "center"),
-                ("p", "% coincidencia", 100, "center"), ("r", "Relación", 75, "center"), ("o", "Observación", 520, "w")]
+                ("p", "% coincidencia", 100, "center"), ("r", "Relación", 75, "center")]
+        if r.get("con_stock"):
+            cols += [("s", "Stock", 120, "center"), ("u", "Ubicación", 90, "center")]
+        cols += [("o", "Observación", 520, "w")]
         for b in r["bloques"]:
             rs = b["resumen"]
             cab = tk.Frame(self.tbo2_marco, background=tema.NAVY, padx=10, pady=6)
@@ -1761,6 +1772,14 @@ class App(tk.Tk):
                                                                            if r["incluir_baja"] else ""))
             tk.Label(cab, text=info, background=tema.NAVY, foreground="#C5D0DE", font=(tema.FUENTE, 9)
                      ).pack(side="right")
+            if r.get("con_stock"):
+                st = b.get("stock")
+                hay = bool(st and st["total"] > 0)
+                tk.Label(self.tbo2_marco, text="  Stock en bodega del TBO: " + (ta.texto_stock(st) or "-")
+                         + (f"   ·   unidad {st['unidad']}" if st and st.get("unidad") else "")
+                         + (f"   ·   {st['condicion']}" if st and st.get("condicion") not in ("", "VIGENTE") else ""),
+                         background="#DFF3E6" if hay else "#FADBD8", foreground="#1D6B3D" if hay else "#8E1B1B",
+                         font=(tema.FUENTE, 10, "bold"), anchor="w", pady=4).pack(fill="x")
             self._tbo_ficha(self.tbo2_marco, b)
             if not b["filas"]:
                 if b.get("cambios_tbo") == 0 or (not rs["cambios"] and datos.get("origen") == "calculado"):
@@ -1773,7 +1792,9 @@ class App(tk.Tk):
                 ttk.Label(self.tbo2_marco, text=txt, style="Nota.TLabel").pack(anchor="w", pady=4)
                 continue
             filas = [[f["np"], f["desc"], f["tipo"], f["cantidad"], f"{fmt_num(f['juntos'])} de {fmt_num(f['cambios'])}",
-                      f"{fmt_num((f['pct'] or 0) * 100)}%", f["relacion"], f["obs"]] for f in b["filas"]]
+                      f"{fmt_num((f['pct'] or 0) * 100)}%", f["relacion"]]
+                     + ([ta.texto_stock(f.get("stock"), ubic=False), (f.get("stock") or {}).get("ubic", "")]
+                        if r.get("con_stock") else []) + [f["obs"]] for f in b["filas"]]
             marco = ttk.Frame(self.tbo2_marco)
             marco.pack(fill="x")
             tv = self._reemplazar_tabla(marco, cols, filas, [tags_rel.get(f["relacion"], "") for f in b["filas"]],
@@ -1783,10 +1804,16 @@ class App(tk.Tk):
                                    f"(Alta {r['total_alta']} · Media {r['total_media']}"
                                    + (f" · Baja {r['total_baja']}" if r["incluir_baja"] else "") + ")")
         cols = [("np", "NP asociado", 110, "w"), ("d", "Descripción", 260, "w"), ("t", "Tipo de repuesto", 140, "w"),
-                ("c", "Cantidad total", 100, "center"), ("r", "Mejor relación", 105, "center"),
-                ("p", "% máx. coincidencia", 135, "center"), ("u", "Se usa en (TBO)", 330, "w")]
-        filas = [[c["np"], c["desc"], c["tipo"], c["cantidad"], c["relacion"], f"{fmt_num(c['pct_max'] * 100)}%",
-                  ", ".join(c["tbos"])] for c in r["consolidado"]]
+                ("c", "Cantidad total", 100, "center")]
+        if r.get("con_stock"):
+            cols += [("s", "Stock", 120, "center"), ("b", "Ubicación", 90, "center"), ("f", "Faltante", 80, "center")]
+        cols += [("r", "Mejor relación", 105, "center"), ("p", "% máx. coincidencia", 135, "center"),
+                 ("u", "Se usa en (TBO)", 330, "w")]
+        filas = [[c["np"], c["desc"], c["tipo"], c["cantidad"]]
+                 + ([ta.texto_stock(c.get("stock"), ubic=False), (c.get("stock") or {}).get("ubic", ""),
+                     ("⚠ " + fmt_num(c["faltante"])) if c.get("faltante") else ("0" if c.get("stock") else "-")]
+                    if r.get("con_stock") else [])
+                 + [c["relacion"], f"{fmt_num(c['pct_max'] * 100)}%", ", ".join(c["tbos"])] for c in r["consolidado"]]
         if filas:
             self._reemplazar_tabla(self.tbo3_marco, cols, filas, [tags_rel.get(c["relacion"], "")
                                                                   for c in r["consolidado"]], height=min(len(filas), 20))
@@ -2099,6 +2126,9 @@ class App(tk.Tk):
         ("proc", "tbo_fuente_proc", "NP vencidos y próximos con procedimientos",
          "Libro «NP_vencidos_y_proximos_con_procedimientos». Se leen las hojas «Con procedimiento», «Por confirmar» "
          "y «Sin procedimiento».", ta.leer_procedimientos),
+        ("stock", "tbo_fuente_stock", "Consulta de stock de bodega",
+         "Libro «CONSULTA_STOCK_BODEGA». Se lee la hoja «CONSULTA» (N/P, descripción, ubicación, unidad, stock actual, "
+         "condición y N/P equivalentes). Vuelva a cargarlo cada vez que tenga una consulta nueva.", ta.leer_stock),
     )
 
     def _tab_tbo_carga(self, tab):
@@ -2107,9 +2137,10 @@ class App(tk.Tk):
         p = d.interior
         s1 = self._seccion(p, "1. ARCHIVOS DE LOS TBO", "nube")
         s1.pack(fill="x", pady=6, padx=6)
-        ttk.Label(s1, text="Cargue los tres archivos. Con el Registro y la Proyección se recalculan solos los "
+        ttk.Label(s1, text="Cargue los archivos. Con el Registro y la Proyección se recalculan solos los "
                            "repuestos asociados de todos los TBO; con «NP vencidos» se agrega el estado del "
-                           "procedimiento. Los datos quedan guardados solo en este computador.",
+                           "procedimiento y con la «Consulta de stock», las cantidades en bodega. Los datos quedan "
+                           "guardados solo en este computador.",
                   style="Nota.TLabel", wraplength=900, justify="left").pack(anchor="w", pady=(0, 8))
         self._tbo_lbl_arch = {}
         for i, (clave, _cfg, titulo, ayuda, _fn) in enumerate(self.ARCHIVOS_TBO, start=1):
@@ -2202,7 +2233,9 @@ class App(tk.Tk):
                          "proy": lambda: f"{len(d['filas'])} filas · {len({f['np'] for f in d['filas']})} N° de parte "
                                          f"TBO distintos",
                          "proc": lambda: " · ".join(f"{s}: {sum(1 for f in d['filas'] if f['situacion'] == s)}"
-                                                    for s in ta.ESTADOS_PROC)}[clave]()
+                                                    for s in ta.ESTADOS_PROC),
+                         "stock": lambda: f"{len(d['filas'])} N° de parte · {sum(1 for f in d['filas'] if f['stock'] > 0)} "
+                                          f"con stock"}[clave]()
                 cuando = f" el {fmt_fechahora(d['cargado'])}" if d.get("cargado") else ""
                 lbl.configure(text=f"✔ Cargado: «{d['fuente']}»{cuando} · {extra}",
                               foreground=tema.VERDE)
@@ -2221,6 +2254,11 @@ class App(tk.Tk):
         else:
             txt = (f"Se está usando el análisis incluido en el programa ({len(datos['tbos'])} TBO). Cargue el Registro "
                    "y la Proyección para ver todos los TBO.")
+        if datos.get("con_stock"):
+            st = [t.get("stock") for t in datos["tbos"]]
+            txt += (f"\nStock de bodega: {sum(1 for s in st if s and s['total'] > 0)} TBO con stock · "
+                    f"{sum(1 for s in st if s and s['conocido'] and s['total'] <= 0)} sin stock · "
+                    f"{sum(1 for s in st if s and not s['conocido'])} no están en bodega.")
         if datos.get("con_proc"):
             n = Counter(t["proc"] for t in datos["tbos"])
             txt += ("\nProcedimientos: " + " · ".join(f"{s} {n.get(s, 0)}" for s in ta.ESTADOS_PROC)

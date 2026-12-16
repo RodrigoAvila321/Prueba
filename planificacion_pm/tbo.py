@@ -114,12 +114,20 @@ def cargar(repo) -> dict:
         t["fichas"] = ta.fichas_de(t, idx)
         t["proc"] = ta.estado_procedimiento(t["fichas"]) if proc else ""
     d["con_proc"] = bool(proc)
+    stock = repo.get_config("tbo_fuente_stock") if repo is not None else None
+    d["stock_idx"] = ta.indice_stock(stock)
+    d["con_stock"] = bool(stock)
+    d["stock_fuente"] = (stock or {}).get("fuente", "")
+    d["stock_cargado"] = (stock or {}).get("cargado", "")
+    for t in d["tbos"]:
+        t["stock"] = ta.stock_de(t["np"], d["stock_idx"], t.get("alias", [])) if stock else None
     return d
 
 
 ESTADOS_TBO = ("Vencido", "Próximo", "OK")
 FILTROS_ESTADO = ("Todos", "Vencido o próximo", "Vencido", "Próximo", "OK")
 FILTROS_PROC = ("Todos", "Con procedimiento", "Por confirmar", "Sin procedimiento", "Sin registro (—)")
+FILTROS_STOCK = ("Todos", "Con stock", "Sin stock", "No está en bodega")
 
 
 def nombre_estado(v) -> str:
@@ -158,11 +166,13 @@ def etiqueta(t: dict) -> str:
 
 
 def buscar(datos: dict, texto: str, solo_cph: bool = False, estado: str = "Todos",
-           proc: str = "Todos") -> list[dict]:
-    """Filtra por texto (N° de parte, supersedido o descripción), CPH, estado en algún equipo y procedimiento."""
+           proc: str = "Todos", stock: str = "Todos") -> list[dict]:
+    """Filtra por texto (N° de parte, supersedido o descripción), CPH, estado en algún equipo, procedimiento y stock."""
+    from .tbo_analisis import cumple_stock
     t = (texto or "").strip().lower()
     return [x for x in datos["tbos"]
             if (not solo_cph or x.get("cph")) and cumple_estado(x, estado) and cumple_proc(x, proc)
+            and cumple_stock(x.get("stock"), stock)
             and (not t or t in x["np"].lower() or t in x["desc"].lower()
                  or any(t in a.lower() for a in x.get("alias", [])))]
 
@@ -187,14 +197,17 @@ def consultar(datos: dict, seleccion: list[str], incluir_baja: bool = False) -> 
     """Bloques por TBO y consolidado sin duplicados para los TBO elegidos (máximo 5)."""
     if len(seleccion) > MAX_SELECCION:
         raise ValueError(f"Puede elegir como máximo {MAX_SELECCION} TBO.")
+    from . import tbo_analisis as ta
     validas = ("Alta", "Media", "Baja") if incluir_baja else ("Alta", "Media")
     por_np = {t["np"]: t for t in datos["tbos"]}
+    sidx = datos.get("stock_idx") if datos.get("con_stock") else None
     bloques = []
     for np_tbo in seleccion:
         filas = [a for a in datos["asociados"] if a["np_tbo"] == np_tbo and a["relacion"] in validas]
         filas.sort(key=lambda a: (ORDEN_REL.get(a["relacion"], 9), -(a["pct"] or 0), -(a["juntos"] or 0), a["np"]))
         t = por_np.get(np_tbo, {"np": np_tbo, "desc": ""})
-        bloques.append({"np": np_tbo, "desc": t["desc"], "resumen": resumen_tbo(datos, np_tbo), "filas": filas,
+        filas = [dict(f, stock=ta.stock_de(f["np"], sidx) if sidx else None) for f in filas]
+        bloques.append({"stock": t.get("stock"), "np": np_tbo, "desc": t["desc"], "resumen": resumen_tbo(datos, np_tbo), "filas": filas,
                         "cph": bool(t.get("cph")), "categoria": t.get("categoria", ""), "alias": t.get("alias", []),
                         "fichas": t.get("fichas", []), "con_proc": bool(datos.get("con_proc")),
                         "cambios_tbo": t.get("cambios"),
@@ -207,13 +220,17 @@ def consultar(datos: dict, seleccion: list[str], incluir_baja: bool = False) -> 
             c = cons.setdefault(f["np"], {"np": f["np"], "desc": f["desc"], "tipo": f["tipo"], "cantidad": 0.0,
                                           "relacion": f["relacion"], "tbos": [], "pct_max": 0.0})
             c["cantidad"] += f["cantidad"] or 0
+            c["stock"] = f.get("stock")
             if ORDEN_REL.get(f["relacion"], 9) < ORDEN_REL.get(c["relacion"], 9):
                 c["relacion"] = f["relacion"]
             c["pct_max"] = max(c["pct_max"], f["pct"] or 0)
             if b["np"] not in c["tbos"]:
                 c["tbos"].append(b["np"])
     consolidado = sorted(cons.values(), key=lambda c: (ORDEN_REL.get(c["relacion"], 9), -len(c["tbos"]), c["np"]))
-    return {"bloques": bloques, "consolidado": consolidado, "incluir_baja": incluir_baja,
+    for c in consolidado:
+        s = c.get("stock")
+        c["faltante"] = max(0.0, (c["cantidad"] or 0) - (s["total"] if s else 0)) if s is not None else None
+    return {"bloques": bloques, "consolidado": consolidado, "incluir_baja": incluir_baja, "con_stock": bool(sidx),
             "total_alta": sum(1 for c in consolidado if c["relacion"] == "Alta"),
             "total_media": sum(1 for c in consolidado if c["relacion"] == "Media"),
             "total_baja": sum(1 for c in consolidado if c["relacion"] == "Baja")}

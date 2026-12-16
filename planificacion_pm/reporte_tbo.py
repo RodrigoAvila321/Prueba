@@ -74,13 +74,16 @@ def _ficha(b):
     return out + [Spacer(1, 3)]
 
 
-def _bloque(b, incluir_baja):
+def _bloque(b, incluir_baja, stk=False):
+    from .tbo_analisis import texto_stock
     rs = b["resumen"]
     tit = escape(f"{b['np']}  ·  {b['desc']}") + ("   <font color='#F28C28'>[CPH]</font>" if b.get("cph") else "")
     cab = Table([[_p(tit, "pmtit"),
                   _p(f"<font color='#C5D0DE'>Equipos {escape(rs['equipos'] or '-')} · {fmt_num(rs['cambios'])} cambios"
                      f" registrados · Alta {b['n_alta']} · Media {b['n_media']}"
-                     + (f" · Baja {b['n_baja']}" if incluir_baja else "") + "</font>", "celda")]],
+                     + (f" · Baja {b['n_baja']}" if incluir_baja else "")
+                     + (f" · <b>Stock: {escape(texto_stock(b.get('stock')) or '-')}</b>" if stk else "")
+                     + "</font>", "celda")]],
                 colWidths=[ANCHO * 0.55, ANCHO * 0.45], rowHeights=[22])
     cab.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                              ("LEFTPADDING", (0, 0), (0, 0), 8), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
@@ -90,15 +93,19 @@ def _bloque(b, incluir_baja):
                                                                "chico"), Spacer(1, 10)])
     filas, extra = [], []
     for i, f in enumerate(b["filas"], start=1):
+        st = [_p(escape(texto_stock(f.get("stock"), ubic=False)) + "<br/><font color='#6B7785'>"
+                 + escape((f.get("stock") or {}).get("ubic", "")) + "</font>")] if stk else []
         filas.append([_p(escape(f["np"])), _p(escape(f["desc"])), _p(escape(f["tipo"])), fmt_num(f["cantidad"]),
                       f"{fmt_num(f['juntos'])} de {fmt_num(f['cambios'])}", f"{fmt_num((f['pct'] or 0) * 100)}%",
-                      _chip(f["relacion"], COL_REL.get(f["relacion"], GRIS)), Paragraph(escape(f["obs"]), OBS)])
+                      _chip(f["relacion"], COL_REL.get(f["relacion"], GRIS))] + st + [Paragraph(escape(f["obs"]), OBS)])
         extra.append(("BACKGROUND", (6, i), (6, i), CLARO_REL.get(f["relacion"], colors.white)))
-    t = _tabla(["NP asociado", "Descripción", "Tipo", "Cant.", "Veces juntos", "% coinc.", "Relación", "Observación"],
-               filas, [ANCHO * x for x in (0.10, 0.17, 0.10, 0.05, 0.08, 0.07, 0.08, 0.35)],
-               extra + [("VALIGN", (0, 1), (-1, -1), "TOP")])
-    return KeepTogether([cab, Spacer(1, 4)] + ficha + [t, Spacer(1, 12)]) if len(filas) <= 6 else \
-        [KeepTogether([cab, Spacer(1, 4)] + ficha), t, Spacer(1, 12)]
+    enc = ["NP asociado", "Descripción", "Tipo", "Cant.", "Veces juntos", "% coinc.", "Relación"] + \
+        (["Stock / ubic."] if stk else []) + ["Observación"]
+    anchos = (0.10, 0.17, 0.10, 0.05, 0.08, 0.07, 0.08) + ((0.10, 0.25) if stk else (0.35,))
+    t = _tabla(enc, filas, [ANCHO * x for x in anchos], extra + [("VALIGN", (0, 1), (-1, -1), "TOP")])
+    if len(filas) <= 3:
+        return KeepTogether([cab, Spacer(1, 4)] + ficha + [t, Spacer(1, 12)])
+    return [KeepTogether([cab, Spacer(1, 4)] + ficha), t, Spacer(1, 12)]
 
 
 def exportar_tbo_pdf(r: dict, ruta: str, usuario: str, fuente: str = ""):
@@ -119,19 +126,31 @@ def exportar_tbo_pdf(r: dict, ruta: str, usuario: str, fuente: str = ""):
                 "cambios, al menos 25 % y 2 veces sobre lo esperable.", "chico"))
     h += _seccion("Repuestos asociados por TBO")
     for b in r["bloques"]:
-        x = _bloque(b, r["incluir_baja"])
+        x = _bloque(b, r["incluir_baja"], bool(r.get("con_stock")))
         h.extend(x if isinstance(x, list) else [x])
     h += _seccion("Consolidado sin duplicados")
+    from .tbo_analisis import texto_stock
+    stk = bool(r.get("con_stock"))
     filas, extra = [], []
     for i, c in enumerate(r["consolidado"], start=1):
+        st = []
+        if stk:
+            fal = c.get("faltante")
+            st = [_p(escape(texto_stock(c.get("stock"), ubic=False)) + "<br/><font color='#6B7785'>"
+                     + escape((c.get("stock") or {}).get("ubic", "")) + "</font>"),
+                  _chip(fmt_num(fal), colors.HexColor("#D64545")) if fal else ("0" if c.get("stock") else "-")]
+            if fal:
+                extra.append(("BACKGROUND", (8, i), (8, i), colors.HexColor("#FADBD8")))
         filas.append([_p(escape(c["np"])), _p(escape(c["desc"])), _p(escape(c["tipo"])), fmt_num(c["cantidad"]),
                       _chip(c["relacion"], COL_REL.get(c["relacion"], GRIS)), f"{fmt_num(c['pct_max'] * 100)}%",
-                      _p(escape(", ".join(c["tbos"])))])
+                      _p(escape(", ".join(c["tbos"])))] + st)
         extra.append(("BACKGROUND", (4, i), (4, i), CLARO_REL.get(c["relacion"], colors.white)))
     if filas:
-        h.append(_tabla(["NP asociado", "Descripción", "Tipo", "Cantidad total", "Mejor relación", "% máx.",
-                         "Se usa en (TBO)"], filas, [ANCHO * x for x in (0.12, 0.26, 0.13, 0.09, 0.10, 0.08, 0.22)],
-                        extra))
+        enc = ["NP asociado", "Descripción", "Tipo", "Cantidad total", "Mejor relación", "% máx.", "Se usa en (TBO)"] + \
+            (["Stock / ubic.", "Faltante"] if stk else [])
+        anchos = (0.12, 0.26, 0.13, 0.09, 0.10, 0.08, 0.22) if not stk else \
+            (0.11, 0.22, 0.11, 0.08, 0.09, 0.06, 0.16, 0.10, 0.07)
+        h.append(_tabla(enc, filas, [ANCHO * x for x in anchos], extra))
     else:
         h.append(_p("Sin repuestos para mostrar.", "normal"))
     h.append(Spacer(1, 6))
