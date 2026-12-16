@@ -753,6 +753,36 @@ def exportar_solicitud(m: Motor, eq: str, ruta: str) -> dict:
 
 
 # ======================================================== asociados TBO
+COLOR_PROC = {"Con procedimiento": ("DFF3E6", "1D6B3D"), "Por confirmar": ("FFF1CC", "7A5200"),
+              "Sin procedimiento": ("FADBD8", "8E1B1B")}
+
+
+def _ficha_proc_excel(ws, fila: int, b: dict) -> int:
+    """Escribe la ficha de procedimiento del TBO desde `fila`; devuelve la fila siguiente libre."""
+    from .tbo_analisis import lineas_ficha
+    if not b.get("con_proc"):
+        return fila
+    if not b.get("fichas"):
+        _nota(ws, f"A{fila}", "Procedimiento: — no figura en «NP vencidos y próximos».", cursiva=True)
+        return fila + 1
+    for f in b["fichas"]:
+        bg, fg = COLOR_PROC.get(f["situacion"], ("ECEFF3", "333333"))
+        c = ws.cell(fila, 1, f"PROCEDIMIENTO: {f['situacion'].upper()}")
+        c.fill = PatternFill("solid", fgColor=bg)
+        c.font = Font(name="Arial", size=10, bold=True, color=fg)
+        ws.cell(fila, 2, f"Flota {f.get('flota', '-')}" + (f" · {f['estado']}" if f.get("estado") else "")
+                + (f" · {fmt_tipo(f['horas'])} h restantes" if es_num(f.get("horas")) else "")).font = \
+            Font(name="Arial", size=10, bold=True)
+        fila += 1
+        for et, v in lineas_ficha(f):
+            ws.cell(fila, 1, et).font = Font(name="Arial", size=9, bold=True, color="6B7785")
+            c = ws.cell(fila, 2, v)
+            c.font = Font(name="Arial", size=9)
+            c.alignment = Alignment(wrap_text=False, vertical="top")
+            fila += 1
+    return fila
+
+
 def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
     """Excel con el consolidado sin duplicados y el detalle por TBO (resultado de tbo.consultar)."""
     color = {"Alta": ("DFF3E6", "1D6B3D"), "Media": ("FFF1CC", "7A5200"), "Baja": ("ECEFF3", "595959")}
@@ -765,7 +795,7 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
 
     wb, ws = _libro()
     ws.title = "Consolidado"
-    tbos_txt = " · ".join(f"{b['np']} {b['desc']}" for b in r["bloques"])
+    tbos_txt = " · ".join(f"{b['np']} {b['desc']}" + (" (CPH)" if b.get("cph") else "") for b in r["bloques"])
     _titulo(ws, "A1", "REPUESTOS ASOCIADOS A TBO · CONSOLIDADO SIN DUPLICADOS")
     _nota(ws, "A2", f"TBO: {tbos_txt}")
     _nota(ws, "A3", "Relación: Alta y Media" + (" y Baja" if r["incluir_baja"] else "") + ". Cantidad total = suma de "
@@ -802,7 +832,8 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
     fila = 3
     for b in r["bloques"]:
         rs = b["resumen"]
-        c = ws2.cell(fila, 1, f"{b['np']} · {b['desc']}")
+        c = ws2.cell(fila, 1, f"{b['np']} · {b['desc']}" + ("   [CPH]" if b.get("cph") else "")
+                     + (f"   {b['categoria']}" if b.get("categoria") else ""))
         c.font = Font(name="Arial", size=12, bold=True, color="FFFFFF")
         for col in range(1, 11):
             ws2.cell(fila, col).fill = PatternFill("solid", fgColor=AZUL)
@@ -810,7 +841,9 @@ def exportar_tbo_excel(r: dict, ruta: str, usuario: str):
               + (f" · {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
               + f" · Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}" if r["incluir_baja"]
                                                                   else ""))
-        fila += 3
+        fila += 2
+        fila = _ficha_proc_excel(ws2, fila, b)
+        fila += 1
         if not b["filas"]:
             _nota(ws2, f"A{fila - 1}", "Sin repuestos asociados con la relación seleccionada.", cursiva=True)
             fila += 1

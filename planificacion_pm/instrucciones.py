@@ -60,10 +60,15 @@ TEXTO = """
 3. «Carta completa»: la cartilla del modelo con la PM elegida en naranja. «Exportar PDF» genera una hoja para imprimir; «Importar carta actualizada» carga un Excel con el mismo formato (un bloque «CARTILLA DE MANTENIMIENTO <modelo>» por modelo, con la fila SISTEMA | LUBRICANTES | CANTIDAD | Número de parte | tipos de PM).
 
 # F2. Asociados TBO
-1. Arriba a la derecha del cuadro se indica cuántos TBO hay en el registro, cuántos tienen repuestos Alta o Media y cuántos no tienen asociados (en gris). Busque el TBO por N° de parte o descripción y agréguelo con doble clic o «Agregar». Se pueden elegir hasta 5; doble clic en la lista de elegidos lo quita.
-2. Para cada TBO se muestran los repuestos asociados y su coincidencia: Alta (verde) o Media (amarillo). Marque «Incluir coincidencia Baja» para ver también las de baja (gris). Doble clic en un repuesto muestra la observación completa.
-3. «Consolidado» junta los repuestos de todos los TBO elegidos sin duplicados: suma la cantidad típica y deja la mejor relación encontrada.
-4. «Exportar Excel» y «Exportar PDF» guardan lo que está en pantalla. «Importar Excel actualizado» carga una nueva versión del libro Repuestos_asociados_TBO.xlsx (hojas Listas, Asociados (Alta-Media), Coincidencias baja y TBO en Registro).
+1. Busque el TBO por N° de parte (o su supersedido) o descripción y agréguelo con doble clic o «Agregar»; hasta 5. Arriba se indica cuántos TBO hay, cuántos son CPH y cuántos tienen repuestos Alta o Media. «Ver solo CPH» filtra la lista.
+2. Columnas de la lista: CPH (categoría CPH en la Proyección o N° en la hoja CPH del Registro), Alta, Media y Procedimiento (verde = con procedimiento, amarillo = por confirmar, rojo = sin procedimiento, «—» = no figura en NP vencidos).
+3. Para cada TBO elegido: encabezado con la marca CPH y su categoría, la ficha de procedimiento por flota (Con procedimiento: descripción, procedimiento, acción indicada, observación y carpeta · Por confirmar: descripción, procedimiento candidato, duda, qué confirmar y carpeta · Sin procedimiento: descripción y motivo) y los repuestos asociados con su coincidencia Alta (verde) o Media (amarillo); «Incluir coincidencia Baja» muestra también las de baja. Doble clic en un repuesto muestra la observación completa.
+4. «Consolidado» junta los repuestos de los TBO elegidos sin duplicados. «Exportar Excel» y «Exportar PDF» incluyen la marca CPH y la ficha de procedimiento.
+
+# F3. Actualizar datos TBO
+1. Cargue «Registro total de consumos» (hojas Registro y CPH), «Proyección TBO» (hoja Proyección) y «NP vencidos y próximos con procedimientos». Los datos se guardan solo en este computador.
+2. Con el Registro y la Proyección se recalculan solos los repuestos asociados de todos los TBO de la proyección: un repuesto coincide si se consumió el mismo día y en el mismo equipo que el TBO. Alta = 2 o más veces, en al menos el 50 % de los cambios y 3 veces sobre lo esperable por azar; Media = 2 o más, 25 % y 2 veces; el resto, Baja. Los TBO que nunca se han consumido en el Registro aparecen sin repuestos asociados.
+3. Cada vez que tenga versiones nuevas de los archivos, vuelva a cargarlas; «Recalcular coincidencias» repite el cálculo.
 
 # G. Administración
 1. Historial y Aceites se pueden filtrar por equipo, editar (doble clic) y exportar a Excel.

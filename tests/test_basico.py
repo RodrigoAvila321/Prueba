@@ -314,3 +314,98 @@ def test_carta_lubricacion(tmp_path):
     assert carta.cargar(rep)["origen"] == "importado"
     exportar_carta_pdf(dr, 1000, str(tmp_path / "c.pdf"), "u", d["fuente"])
     assert (tmp_path / "c.pdf").read_bytes()[:4] == b"%PDF"
+
+
+def _libros_tbo(tmp_path):
+    """Registro, Proyección y NP vencidos mínimos (datos inventados) con el formato de los archivos de faena."""
+    d0 = dt.datetime(2025, 1, 1)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Registro"
+    ws.append(["FECHA", "N/P", "DESCRIPCION", "CANTIDAD", "EQUIPO", "HOROMETRO"])
+    # TBO-A se cambia 3 veces en D1; PERNO va siempre con él; SELLO solo 1 vez; FILTRO aparece todos los días.
+    for k in range(3):
+        f = d0 + dt.timedelta(days=30 * k)
+        ws.append([f, "TBO-A", "BOMBA", 1, "D1", None])
+        ws.append([f, "PERNO-1", "CAPSCREW, HX HD", 8, "D1", None])
+        if k == 0:
+            ws.append([f, "SELLO-1", "O-RING", 2, "D1", None])
+    for k in range(40):
+        ws.append([d0 + dt.timedelta(days=k + 1), "FILTRO-1", "FILTER ELEMENT", 1, "D1", None])
+        ws.append([d0 + dt.timedelta(days=k + 1), "X-1", "TORNILLO", 1, "D2", None])
+    ws.append([d0, "TBO-B", "MOTOR", 1, "SIN EQUIPO", None])
+    cph = wb.create_sheet("CPH")
+    cph.append(["N° Parte", "N° Parte supersedido", "Descripción"])
+    cph.append(["TBO-A", "TBO-A2", "BOMBA"])
+    wb.save(tmp_path / "reg.xlsx")
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Proyección"
+    ws.append(["Proyección de componentes"])
+    ws.append([])
+    ws.append([])
+    ws.append(["Equipo", "Tipo Equipo", "N° Parte", "N° Parte supersedido", "Descripción", "Categoría POC",
+               "Estado\nProyectado"])
+    ws.append([1, "DR412i", "TBO-A", None, "BOMBA", "CPH - Major Item", "VENCIDO"])
+    ws.append([2, "DR412i", "TBO-A", None, "BOMBA", "CPH - Major Item", "OK"])
+    ws.append([1, "DR412i", "TBO-B", None, "MOTOR", "POC - Critical Item", "OK"])
+    wb.save(tmp_path / "proy.xlsx")
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    enc = {"Con procedimiento": ["Flota", "NP", "NP supersedido", "Descripción", "Estado", "Horas restantes",
+                                 "Procedimiento", "Sección", "Acción indicada", "¿Cita el NP?", "Observación", "Carpeta"],
+           "Por confirmar": ["Flota", "NP", "NP supersedido", "Descripción", "Estado", "Horas restantes",
+                             "Procedimiento candidato", "Duda", "Qué confirmar", "Carpeta", "¿Válido?"],
+           "Sin procedimiento": ["Flota", "NP", "NP supersedido", "Descripción", "Estado", "Horas restantes", "Motivo"]}
+    filas = {"Con procedimiento": ["DR412i", "TBO-A", None, "BOMBA", "Vencido", -50, "SOP-1.pdf", "6.1", "Cambio", "Sí",
+                                   "Cambiar completa", "03 - DR412i"],
+             "Por confirmar": ["DI650i", "TBO-A", None, "BOMBA", "Próximo", 20, "SOP-2.doc", "Es de otro modelo",
+                               "¿Aplica?", "01 - DI"],
+             "Sin procedimiento": ["DR412i", "TBO-B", None, "MOTOR", "Vencido", -10, "No se encontró"]}
+    for h, e in enc.items():
+        ws = wb.create_sheet(h)
+        ws.append([h])
+        ws.append([])
+        ws.append([])
+        ws.append(e)
+        ws.append(filas[h])
+    wb.save(tmp_path / "np.xlsx")
+
+
+def test_tbo_desde_archivos(tmp_path):
+    from planificacion_pm import tbo, tbo_analisis as ta
+    from planificacion_pm.exportar import exportar_tbo_excel
+    from planificacion_pm.reporte_tbo import exportar_tbo_pdf
+    _libros_tbo(tmp_path)
+    reg = ta.leer_registro(tmp_path / "reg.xlsx")
+    proy = ta.leer_proyeccion(tmp_path / "proy.xlsx")
+    proc = ta.leer_procedimientos(tmp_path / "np.xlsx")
+    assert len(proy["filas"]) == 3 and proy["filas"][0]["equipo"] == "D1" and len(proc["filas"]) == 3
+    d = ta.analizar(reg, proy)
+    por = {t["np"]: t for t in d["tbos"]}
+    assert list(por) == ["TBO-A", "TBO-B"] and por["TBO-A"]["cph"] and not por["TBO-B"]["cph"]
+    assert por["TBO-A"]["cambios"] == 3 and por["TBO-B"]["cambios"] == 0      # «SIN EQUIPO» no cuenta
+    assert "TBO-A2" in por["TBO-A"]["alias"]
+    rel = {a["np"]: a for a in d["asociados"] if a["np_tbo"] == "TBO-A"}
+    assert rel["PERNO-1"]["relacion"] == "Alta" and rel["PERNO-1"]["tipo"] == "Fijación"
+    assert rel["PERNO-1"]["cantidad"] == 8 and rel["PERNO-1"]["juntos"] == 3
+    assert rel["SELLO-1"]["relacion"] == "Baja" and rel["SELLO-1"]["tipo"] == "Sello"
+    assert ta.relacion(2, 0.5, 3) == "Alta" and ta.relacion(2, 0.25, 2) == "Media" and ta.relacion(1, 1, 99) == "Baja"
+    # en la app: datos cargados + procedimientos
+    r = Repositorio(tmp_path / "t.db")
+    r.set_config("tbo_datos", d)
+    r.set_config("tbo_fuente_proc", proc)
+    datos = tbo.cargar(r)
+    a = next(t for t in datos["tbos"] if t["np"] == "TBO-A")
+    assert a["proc"] == "DI650i: Por / DR412i: Con" and len(a["fichas"]) == 2
+    assert next(t for t in datos["tbos"] if t["np"] == "TBO-B")["proc"] == "Sin procedimiento"
+    assert [t["np"] for t in tbo.buscar(datos, "", solo_cph=True)] == ["TBO-A"]
+    assert [t["np"] for t in tbo.buscar(datos, "tbo-a2")] == ["TBO-A"]
+    lineas = dict(ta.lineas_ficha(a["fichas"][1]))
+    assert lineas["Procedimiento"] == "SOP-1.pdf" and lineas["Acción indicada"] == "Cambio"
+    assert dict(ta.lineas_ficha(a["fichas"][0]))["Qué confirmar"] == "¿Aplica?"
+    res = tbo.consultar(datos, ["TBO-A", "TBO-B"])
+    assert res["bloques"][0]["cph"] and res["bloques"][0]["fichas"]
+    exportar_tbo_excel(res, str(tmp_path / "t.xlsx"), "u")
+    exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", datos["fuente"])
+    assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"

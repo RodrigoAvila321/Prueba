@@ -42,18 +42,52 @@ def _kpis(r):
     return t
 
 
+CLARO_PROC = {"Con procedimiento": (colors.HexColor("#DFF3E6"), VERDE),
+              "Por confirmar": (colors.HexColor("#FFF1CC"), AMBAR),
+              "Sin procedimiento": (colors.HexColor("#FADBD8"), colors.HexColor("#D64545"))}
+
+
+def _ficha(b):
+    """Tabla con la ficha de procedimiento del TBO (vacía si no se cargó el archivo de procedimientos)."""
+    from .tbo_analisis import lineas_ficha
+    if not b.get("con_proc"):
+        return []
+    if not b.get("fichas"):
+        return [_p("Procedimiento: — no figura en «NP vencidos y próximos» (no está vencido ni próximo, o no se "
+                   "revisó).", "chico"), Spacer(1, 4)]
+    out = []
+    for f in b["fichas"]:
+        bg, col = CLARO_PROC.get(f["situacion"], (colors.HexColor("#ECEFF3"), GRIS))
+        izq = [_chip(f["situacion"].upper(), col),
+               _p(f"Flota {escape(f.get('flota', '-'))}" + (f" · {escape(f['estado'])}" if f.get("estado") else "")
+                  + (f" · {fmt_num(f['horas'])} h restantes" if isinstance(f.get("horas"), (int, float)) else ""),
+                  "chico")]
+        det = Table([[_p(f"<b>{escape(et)}:</b>", "celda"), _p(escape(str(v)), "celda")] for et, v in lineas_ficha(f)],
+                    colWidths=[ANCHO * 0.14, ANCHO * 0.66])
+        det.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 1),
+                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 1), ("LEFTPADDING", (0, 0), (-1, -1), 3)]))
+        t = Table([[izq, det]], colWidths=[ANCHO * 0.18, ANCHO * 0.82])
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BACKGROUND", (0, 0), (0, 0), bg),
+                               ("BOX", (0, 0), (-1, -1), 0.6, BORDE), ("TOPPADDING", (0, 0), (-1, -1), 4),
+                               ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+        out += [t, Spacer(1, 3)]
+    return out + [Spacer(1, 3)]
+
+
 def _bloque(b, incluir_baja):
     rs = b["resumen"]
-    tit = f"{b['np']}  ·  {b['desc']}"
-    cab = Table([[_p(escape(tit), "pmtit"),
+    tit = escape(f"{b['np']}  ·  {b['desc']}") + ("   <font color='#F28C28'>[CPH]</font>" if b.get("cph") else "")
+    cab = Table([[_p(tit, "pmtit"),
                   _p(f"<font color='#C5D0DE'>Equipos {escape(rs['equipos'] or '-')} · {fmt_num(rs['cambios'])} cambios"
                      f" registrados · Alta {b['n_alta']} · Media {b['n_media']}"
                      + (f" · Baja {b['n_baja']}" if incluir_baja else "") + "</font>", "celda")]],
                 colWidths=[ANCHO * 0.55, ANCHO * 0.45], rowHeights=[22])
     cab.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), NAVY), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                              ("LEFTPADDING", (0, 0), (0, 0), 8), ("ALIGN", (1, 0), (1, 0), "RIGHT")]))
+    ficha = _ficha(b)
     if not b["filas"]:
-        return KeepTogether([cab, _p("Sin repuestos asociados con la relación seleccionada.", "chico"), Spacer(1, 10)])
+        return KeepTogether([cab, Spacer(1, 4)] + ficha + [_p("Sin repuestos asociados con la relación seleccionada.",
+                                                               "chico"), Spacer(1, 10)])
     filas, extra = [], []
     for i, f in enumerate(b["filas"], start=1):
         filas.append([_p(escape(f["np"])), _p(escape(f["desc"])), _p(escape(f["tipo"])), fmt_num(f["cantidad"]),
@@ -63,7 +97,8 @@ def _bloque(b, incluir_baja):
     t = _tabla(["NP asociado", "Descripción", "Tipo", "Cant.", "Veces juntos", "% coinc.", "Relación", "Observación"],
                filas, [ANCHO * x for x in (0.10, 0.17, 0.10, 0.05, 0.08, 0.07, 0.08, 0.35)],
                extra + [("VALIGN", (0, 1), (-1, -1), "TOP")])
-    return KeepTogether([cab, t, Spacer(1, 12)]) if len(filas) <= 6 else [cab, t, Spacer(1, 12)]
+    return KeepTogether([cab, Spacer(1, 4)] + ficha + [t, Spacer(1, 12)]) if len(filas) <= 6 else \
+        [KeepTogether([cab, Spacer(1, 4)] + ficha), t, Spacer(1, 12)]
 
 
 def exportar_tbo_pdf(r: dict, ruta: str, usuario: str, fuente: str = ""):

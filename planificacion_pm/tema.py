@@ -194,6 +194,12 @@ def dibujar(nombre: str, color="#FFFFFF") -> Image.Image:
         d.polygon([(128, 86), (88, 150), (168, 150)], fill=c)
         d.ellipse((86, 118, 170, 202), fill=c)
         d.ellipse((108, 150, 124, 178), fill=T)
+    elif nombre == "nube":
+        d.ellipse((30, 92, 130, 192), fill=c)
+        d.ellipse((84, 52, 196, 164), fill=c)
+        d.ellipse((150, 100, 236, 186), fill=c)
+        d.rectangle((70, 140, 196, 192), fill=c)
+        d.polygon([(128, 92), (88, 140), (114, 140), (114, 176), (142, 176), (142, 140), (168, 140)], fill=T)
     elif nombre == "camion":
         d.rounded_rectangle((20, 70, 160, 180), radius=10, fill=c)
         d.polygon([(166, 100), (210, 100), (236, 140), (236, 180), (166, 180)], fill=c)

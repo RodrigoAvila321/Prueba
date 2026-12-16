@@ -79,22 +79,45 @@ def leer_excel(ruta) -> dict:
 
 
 def cargar(repo) -> dict:
-    """Datos importados por el usuario (si existen) o los incluidos en el programa."""
+    """Análisis calculado con los archivos cargados (o importado) si existe; si no, el incluido en el programa.
+    Agrega a cada TBO la marca CPH y, si se cargó el archivo de procedimientos, sus fichas."""
+    from . import tbo_analisis as ta
     d = repo.get_config("tbo_datos") if repo is not None else None
     if d:
         d.setdefault("origen", "importado")
-        return d
-    from .tbo_datos import DATOS
-    return dict(DATOS, origen="incluido")
+    else:
+        from .tbo_datos import DATOS
+        d = dict(DATOS, origen="incluido")
+    cats = {}
+    for r in d.get("registro", []):
+        if r.get("categoria"):
+            cats.setdefault(r["np"], set()).add(r["categoria"])
+    for t in d["tbos"]:
+        if "cph" not in t:
+            c = cats.get(t["np"], set())
+            t["cph"] = any("CPH" in x.upper() for x in c)
+            t["categoria"] = next((x for x in c if "CPH" in x.upper()), next(iter(c), ""))
+        t.setdefault("alias", [])
+        t.setdefault("np_sup", "")
+    proc = repo.get_config("tbo_fuente_proc") if repo is not None else None
+    idx = ta.indice_procedimientos(proc)
+    for t in d["tbos"]:
+        t["fichas"] = ta.fichas_de(t, idx)
+        t["proc"] = ta.estado_procedimiento(t["fichas"]) if proc else ""
+    d["con_proc"] = bool(proc)
+    return d
 
 
 def etiqueta(t: dict) -> str:
     return f"{t['np']} | {t['desc']}"
 
 
-def buscar(datos: dict, texto: str) -> list[dict]:
+def buscar(datos: dict, texto: str, solo_cph: bool = False) -> list[dict]:
     t = (texto or "").strip().lower()
-    return [x for x in datos["tbos"] if not t or t in x["np"].lower() or t in x["desc"].lower()]
+    return [x for x in datos["tbos"]
+            if (not solo_cph or x.get("cph"))
+            and (not t or t in x["np"].lower() or t in x["desc"].lower()
+                 or any(t in a.lower() for a in x.get("alias", [])))]
 
 
 def resumen_tbo(datos: dict, np_tbo: str) -> dict:
@@ -104,7 +127,10 @@ def resumen_tbo(datos: dict, np_tbo: str) -> dict:
                                                     if e.strip()})
     fechas_i = [r["primero"] for r in regs if r["primero"]]
     fechas_u = [r["ultimo"] for r in regs if r["ultimo"]]
-    cambios = sum(r["cambios"] or 0 for r in regs) or max((a["cambios"] or 0 for a in asoc), default=0)
+    por_eq = {}
+    for r in regs:                       # un TBO puede aparecer 2 veces en el mismo equipo (izq./der.)
+        por_eq[r["equipo"]] = max(por_eq.get(r["equipo"], 0), r["cambios"] or 0)
+    cambios = sum(por_eq.values()) or max((a["cambios"] or 0 for a in asoc), default=0)
     return {"equipos": ", ".join(equipos), "cambios": cambios, "primero": min(fechas_i) if fechas_i else None,
             "ultimo": max(fechas_u) if fechas_u else None, "estados": ", ".join(sorted({r["estado"] for r in regs
                                                                                        if r["estado"]}))}
@@ -122,6 +148,9 @@ def consultar(datos: dict, seleccion: list[str], incluir_baja: bool = False) -> 
         filas.sort(key=lambda a: (ORDEN_REL.get(a["relacion"], 9), -(a["pct"] or 0), -(a["juntos"] or 0), a["np"]))
         t = por_np.get(np_tbo, {"np": np_tbo, "desc": ""})
         bloques.append({"np": np_tbo, "desc": t["desc"], "resumen": resumen_tbo(datos, np_tbo), "filas": filas,
+                        "cph": bool(t.get("cph")), "categoria": t.get("categoria", ""), "alias": t.get("alias", []),
+                        "fichas": t.get("fichas", []), "con_proc": bool(datos.get("con_proc")),
+                        "cambios_tbo": t.get("cambios"),
                         "n_alta": sum(1 for f in filas if f["relacion"] == "Alta"),
                         "n_media": sum(1 for f in filas if f["relacion"] == "Media"),
                         "n_baja": sum(1 for f in filas if f["relacion"] == "Baja")})

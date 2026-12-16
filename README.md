@@ -89,7 +89,7 @@ son solo de Windows. Para probarla en otro sistema sin compilar: `PLANPM_DEMO=1 
 | Hojas **Lecturas** y **Programación** | Pestaña **Lecturas y programación** |
 | Hoja **Configuración** | Pestaña **Configuración** (parámetros y tablas editables, respaldo, reimportación) |
 | Cartilla **Libro1.xlsx** (carta de lubricación) | Pestaña **Carta de lubricación**: aceites a cambiar según modelo y tipo de PM (diálisis aparte), carta completa y PDF para imprimir; «Importar carta actualizada» reemplaza los datos incluidos |
-| Libro **Repuestos_asociados_TBO.xlsx** | Pestaña **Asociados TBO**: hasta 5 TBO, repuestos con coincidencia Alta / Media (Baja opcional), por TBO y consolidado; exporta a Excel y PDF. «Importar Excel actualizado» reemplaza los datos incluidos |
+| Libros **Registro_total_de_consumos**, **Proyeccion_TBO** y **NP_vencidos** | Pestaña **Actualizar datos TBO** (carga de los 3 archivos, datos solo locales) y pestaña **Asociados TBO**: todos los TBO de la proyección, marca CPH, estado del procedimiento, repuestos asociados recalculados (mismo día y equipo; Alta / Media / Baja) por TBO y consolidado; exporta a Excel y PDF |
 | _(nuevo)_ | **Reporte horas a PM (PDF)**: equipos elegidos, horas que faltan para la PM programada |
 | _(nuevo)_ | **Inventario y pedidos** en Aceites por semanas: stock (L), solicitado y en tránsito (tarros) se descuentan de lo que hay que pedir |
 | _(nuevo)_ | **Precios por tarro** (Configuración) con Total $ en Compra de aceites y Aceites por semanas |
@@ -131,6 +131,7 @@ planificacion_pm/
   tbo.py, tbo_datos.py       repuestos asociados a TBO (consulta y datos incluidos)
   carta.py, carta_datos.py   carta de lubricación (consulta y datos incluidos)
   reporte_carta.py           PDF de la carta de lubricación
+  tbo_analisis.py            lectura de Registro / Proyección / NP vencidos y cálculo de coincidencias
   reporte_tbo.py             PDF de repuestos asociados a TBO
   app.py, widgets.py         interfaz gráfica (Tkinter)
 tests/                       pruebas

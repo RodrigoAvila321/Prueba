@@ -6,12 +6,14 @@ import os
 import subprocess
 import sys
 import tkinter as tk
+from collections import Counter
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import openpyxl
 
 from . import TITULO, __version__, actualizar, carta, exportar, reporte_horas, resumen_pdf, tbo, tema
+from . import tbo_analisis as ta
 from .acciones import Acciones
 from .db import PARAMS_DEF, Repositorio
 from .importar import extraer_hoja, importar_libro
@@ -355,10 +357,11 @@ class App(tk.Tk):
                ("Proyección aceites", "litros", "Compra de aceites"), ("Aceites por semanas", "calendario", "Aceites por semanas"),
                ("Kits a solicitar", "kit", "Kits a solicitar"), ("Kits PM", "herramientas", "Kits PM"),
                ("Carta de lubricación", "carta", "Carta de lubricación"), ("Asociados TBO", "lupa", "Asociados TBO"),
+               ("Actualizar datos TBO", "nube", "Actualizar datos TBO"),
                ("Lecturas y programación", "reloj", "Lecturas y programación"),
                ("Configuración", "config", "Configuración"), ("Instrucciones", "ayuda", "Ayuda"))
     DESPLAZABLES = ("Panel", "Proyección aceites", "Aceites por semanas", "Kits a solicitar", "Configuración",
-                    "Asociados TBO", "Carta de lubricación")
+                    "Asociados TBO", "Carta de lubricación", "Actualizar datos TBO")
 
     def _construir(self):
         # ---- barra lateral
@@ -428,7 +431,8 @@ class App(tk.Tk):
                "Aceites por semanas": self._tab_semanas, "Kits a solicitar": self._tab_kits_sol,
                "Kits PM": self._tab_kits_pm, "Lecturas y programación": self._tab_lecturas,
                "Configuración": self._tab_config, "Instrucciones": self._tab_instrucciones,
-               "Asociados TBO": self._tab_tbo, "Carta de lubricación": self._tab_carta}
+               "Asociados TBO": self._tab_tbo, "Carta de lubricación": self._tab_carta,
+               "Actualizar datos TBO": self._tab_tbo_carga}
         for nombre, _ic, _et in self.PAGINAS:
             self._latido()
             f = ttk.Frame(self.nb, style="Pagina.TFrame")
@@ -1559,11 +1563,17 @@ class App(tk.Tk):
         e = ttk.Entry(fb, textvariable=self.var_tbo_buscar, width=32)
         e.pack(side="left", padx=6)
         self.var_tbo_buscar.trace_add("write", lambda *_: self._tbo_lista())
+        self.var_tbo_cph = tk.BooleanVar(value=False)
+        ttk.Checkbutton(fb, text="Ver solo CPH", variable=self.var_tbo_cph,
+                        command=self._tbo_lista).pack(side="left", padx=(12, 0))
         self.lbl_tbo_total = ttk.Label(izq, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_tbo_total.pack(anchor="e", pady=(0, 4))
-        m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 130, "w"), ("d", "Descripción", 360, "w"),
-                                     ("a", "Alta", 60, "center"), ("m", "Media", 60, "center")], height=11)
+        m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
+                                     ("c", "CPH", 55, "center"), ("a", "Alta", 50, "center"), ("m", "Media", 55, "center"),
+                                     ("p", "Procedimiento", 200, "w")], height=11)
         self._tbo_columnas(self.tv_tbo, "d")
+        for tag, bg in (("p_con", "#DFF3E6"), ("p_por", "#FFF1CC"), ("p_sin", "#FADBD8")):
+            self.tv_tbo.tag_configure(tag, background=bg)
         m.pack(fill="both", expand=True)
         self.tv_tbo.bind("<Double-1>", lambda _e: self._tbo_agregar())
         med = ttk.Frame(s1)
@@ -1590,7 +1600,8 @@ class App(tk.Tk):
                         command=self._tbo_cambio).pack(anchor="w", pady=(0, 6))
         self._boton(opc, "Exportar Excel", lambda: self._tbo_exportar("excel"), "Verde").pack(fill="x", pady=2)
         self._boton(opc, "Exportar PDF", lambda: self._tbo_exportar("pdf"), "Naranja").pack(fill="x", pady=2)
-        self._boton(opc, "Importar Excel actualizado", self._tbo_importar, "Gris").pack(fill="x", pady=2)
+        self._boton(opc, "Actualizar datos TBO…", lambda: self.nb.select(self.tabs["Actualizar datos TBO"]),
+                    "Gris").pack(fill="x", pady=2)
         self.lbl_tbo_origen = ttk.Label(abajo, text="", style="Nota.TLabel", wraplength=700, justify="left")
         self.lbl_tbo_origen.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
         abajo.columnconfigure(0, weight=1)
@@ -1625,17 +1636,31 @@ class App(tk.Tk):
 
     def _tbo_lista(self):
         datos = self._tbo_datos()
-        self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get())
-        filas = []
-        for t in self._tbo_visibles:
+        self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get(), bool(self.var_tbo_cph.get()))
+        filas, tags = [], []
+        marca = {"Con procedimiento": "p_con", "Por confirmar": "p_por", "Sin procedimiento": "p_sin"}
+        for i, t in enumerate(self._tbo_visibles):
             c = self._tbo_cuenta.get(t["np"], {})
-            filas.append([t["np"], t["desc"], str(c.get("Alta", 0)), str(c.get("Media", 0))])
-        llenar(self.tv_tbo, filas, ["gris" if f[2] == "0" and f[3] == "0" else "" for f in filas])
+            filas.append([t["np"], t["desc"], "CPH" if t.get("cph") else "", str(c.get("Alta", 0)),
+                          str(c.get("Media", 0)), t.get("proc", "")])
+            tg = []
+            if marca.get(t.get("proc")):
+                tg.append(marca[t["proc"]])
+            elif t.get("proc", "").count(":"):
+                tg.append("p_por")
+            if not c.get("Alta") and not c.get("Media"):
+                tg.append("gris")
+            elif not tg and i % 2:
+                tg.append("par")
+            tags.append(tuple(tg))
+        llenar(self.tv_tbo, filas, tags)
         total = len(datos["tbos"])
         con = sum(1 for t in datos["tbos"]
                   if self._tbo_cuenta.get(t["np"], {}).get("Alta", 0) + self._tbo_cuenta.get(t["np"], {}).get("Media", 0))
-        self.lbl_tbo_total.configure(text=f"TBO en el listado: {total}  ·  {con} con Alta/Media  ·  "
-                                          f"{total - con} sin asociados")
+        n_cph = sum(1 for t in datos["tbos"] if t.get("cph"))
+        self.lbl_tbo_total.configure(text=f"TBO en el listado: {total}  ·  {n_cph} CPH  ·  {con} con Alta/Media  ·  "
+                                          f"{total - con} sin asociados"
+                                          + (f"  ·  mostrando {len(filas)}" if len(filas) != total else ""))
 
     def _tbo_agregar(self):
         s = self.tv_tbo.selection()
@@ -1678,8 +1703,13 @@ class App(tk.Tk):
         por_np = {t["np"]: t for t in datos["tbos"]}
         llenar(self.tv_tbo_sel, [[x, por_np[x]["desc"]] for x in self.tbo_sel])
         self.lbl_tbo_n.configure(text=f"TBO elegidos: {len(self.tbo_sel)} de {tbo.MAX_SELECCION}")
-        org = ("Datos incluidos en el programa" if datos.get("origen") == "incluido"
-               else "Datos importados por usted") + f" · archivo «{datos.get('fuente', '')}» · {len(datos['tbos'])} TBO"
+        org = {"incluido": "Análisis incluido en el programa (99 TBO). Para ver todos los TBO de la proyección y sus "
+                           "procedimientos, cargue los archivos en «Actualizar datos TBO»",
+               "calculado": f"Calculado con sus archivos ({datos.get('fuente', '')}) el "
+                            f"{fmt_fechahora(datos.get('calculado'))}"}.get(datos.get("origen"),
+                                                                           f"Datos importados · «{datos.get('fuente', '')}»")
+        if not datos.get("con_proc"):
+            org += ". Procedimientos: cargue «NP vencidos» en «Actualizar datos TBO»"
         self.lbl_tbo_origen.configure(text=org + ". Doble clic en un repuesto para ver la observación completa.")
         r = tbo.consultar(datos, self.tbo_sel, bool(self.var_tbo_baja.get()))
         self._tbo_res = r
@@ -1698,16 +1728,28 @@ class App(tk.Tk):
             cab.pack(fill="x", pady=(10, 0))
             tk.Label(cab, text=f"{b['np']}  ·  {b['desc']}", background=tema.NAVY, foreground="#FFFFFF",
                      font=(tema.FUENTE, 11, "bold")).pack(side="left")
+            if b.get("cph"):
+                tk.Label(cab, text=" CPH ", background=tema.ACENTO, foreground="#FFFFFF",
+                         font=(tema.FUENTE, 9, "bold")).pack(side="left", padx=(10, 0))
+            if b.get("categoria"):
+                tk.Label(cab, text=b["categoria"], background=tema.NAVY, foreground="#F6C343",
+                         font=(tema.FUENTE, 9)).pack(side="left", padx=(8, 0))
             info = (f"Equipos: {rs['equipos'] or '-'}   ·   Cambios registrados: {fmt_num(rs['cambios'])}"
                     + (f"   ·   {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
                     + f"   ·   Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}"
                                                                            if r["incluir_baja"] else ""))
             tk.Label(cab, text=info, background=tema.NAVY, foreground="#C5D0DE", font=(tema.FUENTE, 9)
                      ).pack(side="right")
+            self._tbo_ficha(self.tbo2_marco, b)
             if not b["filas"]:
-                ttk.Label(self.tbo2_marco, text="Este TBO no tiene repuestos asociados con relación Alta o Media"
-                          + ("" if r["incluir_baja"] else " (marque «Incluir coincidencia Baja» para ver el resto)")
-                          + ".", style="Nota.TLabel").pack(anchor="w", pady=4)
+                if b.get("cambios_tbo") == 0 or (not rs["cambios"] and datos.get("origen") == "calculado"):
+                    txt = ("Este TBO no tiene cambios en el registro de consumos, así que no hay coincidencias que "
+                           "calcular.")
+                else:
+                    txt = ("Este TBO no tiene repuestos asociados con relación Alta o Media"
+                           + ("" if r["incluir_baja"] else " (marque «Incluir coincidencia Baja» para ver el resto)")
+                           + ".")
+                ttk.Label(self.tbo2_marco, text=txt, style="Nota.TLabel").pack(anchor="w", pady=4)
                 continue
             filas = [[f["np"], f["desc"], f["tipo"], f["cantidad"], f"{fmt_num(f['juntos'])} de {fmt_num(f['cambios'])}",
                       f"{fmt_num((f['pct'] or 0) * 100)}%", f["relacion"], f["obs"]] for f in b["filas"]]
@@ -1738,21 +1780,38 @@ class App(tk.Tk):
             f = filas[tv.index(s[0])]
             self.ui.info(f"{f['np']} · {f['desc']}\nRelación {f['relacion']} con el TBO {f['np_tbo']}\n\n{f['obs']}")
 
-    def _tbo_importar(self):
-        ruta = filedialog.askopenfilename(parent=self, title="Excel de repuestos asociados a TBO",
-                                          filetypes=[("Libro de Excel", "*.xlsx *.xlsm")])
-        if not ruta:
+    COLOR_PROC = {"Con procedimiento": ("#DFF3E6", "#1D6B3D"), "Por confirmar": ("#FFF1CC", "#7A5200"),
+                  "Sin procedimiento": ("#FADBD8", "#8E1B1B")}
+
+    def _tbo_ficha(self, parent, b):
+        """Ficha de procedimiento del TBO (una por flota y situación)."""
+        if not b.get("con_proc"):
             return
-        try:
-            d = tbo.leer_excel(ruta)
-        except Exception as ex:
-            self.ui.error(f"No fue posible leer el archivo.\nDetalle: {ex}")
+        caja = tk.Frame(parent, background="#FFFFFF", highlightthickness=1, highlightbackground="#D8E0E9")
+        caja.pack(fill="x", pady=(0, 4))
+        if not b["fichas"]:
+            tk.Label(caja, text="Procedimiento: — este TBO no figura en «NP vencidos y próximos» (no está vencido ni "
+                                "próximo, o no se revisó).", background="#FFFFFF", foreground="#6B7785",
+                     font=(tema.FUENTE, 9), padx=10, pady=6, anchor="w").pack(fill="x")
             return
-        d["origen"] = "importado"
-        self.repo.set_config("tbo_datos", d)
-        self._tbo_cache = None
-        self._refrescar_tbo()
-        self.ui.info(f"Análisis importado: {len(d['tbos'])} TBO y {len(d['asociados'])} relaciones.")
+        for f in b["fichas"]:
+            bg, fg = self.COLOR_PROC.get(f["situacion"], ("#ECEFF3", "#333333"))
+            fila = tk.Frame(caja, background="#FFFFFF")
+            fila.pack(fill="x", padx=8, pady=4)
+            tk.Label(fila, text=f"  {f['situacion'].upper()}  ", background=bg, foreground=fg,
+                     font=(tema.FUENTE, 9, "bold")).grid(row=0, column=0, sticky="nw", padx=(0, 10))
+            tk.Label(fila, text=f"Flota {f.get('flota', '-')}" + (f" · {f['estado']}" if f.get("estado") else "")
+                     + (f" · {fmt_num(f['horas'])} h restantes" if es_num(f.get("horas")) else ""),
+                     background="#FFFFFF", foreground=tema.NAVY, font=(tema.FUENTE, 9, "bold")
+                     ).grid(row=1, column=0, sticky="nw", padx=(0, 10), pady=(4, 0))
+            det = tk.Frame(fila, background="#FFFFFF")
+            det.grid(row=0, column=1, rowspan=2, sticky="nw")
+            for k, (et, v) in enumerate(ta.lineas_ficha(f)):
+                tk.Label(det, text=et + ":", background="#FFFFFF", foreground="#6B7785", font=(tema.FUENTE, 9, "bold"),
+                         anchor="nw").grid(row=k, column=0, sticky="nw")
+                tk.Label(det, text=v, background="#FFFFFF", foreground="#1F2A37", font=(tema.FUENTE, 9),
+                         anchor="nw", justify="left", wraplength=820).grid(row=k, column=1, sticky="nw", padx=(6, 0))
+            fila.columnconfigure(1, weight=1)
 
     def _tbo_exportar(self, formato):
         if not self.tbo_sel:
@@ -2007,6 +2066,145 @@ class App(tk.Tk):
         self.ui.info("Carta de lubricación importada: " + ", ".join(
             f"{m['modelo']} ({len(m['filas'])} sistemas, PM {' / '.join(str(t) for t in m['tipos'])})"
             for m in d["modelos"]) + ".")
+
+    # ------------------------------------------------------------ actualizar datos TBO
+    ARCHIVOS_TBO = (
+        ("registro", "tbo_fuente_registro", "Registro total de consumos",
+         "Libro «Registro_total_de_consumos» (.xlsm o .xlsx). Se leen la hoja «Registro» (FECHA, N/P, DESCRIPCION, "
+         "CANTIDAD, EQUIPO) y la hoja «CPH» (N° de parte original y supersedido).", ta.leer_registro),
+        ("proy", "tbo_fuente_proy", "Proyección TBO",
+         "Libro «Proyeccion_TBO_Overhaul_Flota». Se lee la hoja «Proyección»: todos los N° de parte TBO por equipo, "
+         "con su categoría (CPH / POC), estado y N° supersedido.", ta.leer_proyeccion),
+        ("proc", "tbo_fuente_proc", "NP vencidos y próximos con procedimientos",
+         "Libro «NP_vencidos_y_proximos_con_procedimientos». Se leen las hojas «Con procedimiento», «Por confirmar» "
+         "y «Sin procedimiento».", ta.leer_procedimientos),
+    )
+
+    def _tab_tbo_carga(self, tab):
+        d = Desplazable(tab, ancho_min=700)
+        d.pack(fill="both", expand=True)
+        p = d.interior
+        s1 = self._seccion(p, "1. ARCHIVOS DE LOS TBO", "nube")
+        s1.pack(fill="x", pady=6, padx=6)
+        ttk.Label(s1, text="Cargue los tres archivos. Con el Registro y la Proyección se recalculan solos los "
+                           "repuestos asociados de todos los TBO; con «NP vencidos» se agrega el estado del "
+                           "procedimiento. Los datos quedan guardados solo en este computador.",
+                  style="Nota.TLabel", wraplength=900, justify="left").pack(anchor="w", pady=(0, 8))
+        self._tbo_lbl_arch = {}
+        for i, (clave, _cfg, titulo, ayuda, _fn) in enumerate(self.ARCHIVOS_TBO, start=1):
+            caja = tk.Frame(s1, background="#FFFFFF", highlightthickness=1, highlightbackground="#D8E0E9",
+                            padx=12, pady=10)
+            caja.pack(fill="x", pady=4)
+            izq = tk.Frame(caja, background="#FFFFFF")
+            izq.pack(side="left", fill="x", expand=True)
+            tk.Label(izq, text=f"{i}. {titulo}", background="#FFFFFF", foreground=tema.NAVY,
+                     font=(tema.FUENTE, 11, "bold"), anchor="w").pack(anchor="w")
+            tk.Label(izq, text=ayuda, background="#FFFFFF", foreground="#6B7785", font=(tema.FUENTE, 9),
+                     anchor="w", justify="left", wraplength=760).pack(anchor="w", pady=(2, 4))
+            lbl = tk.Label(izq, text="", background="#FFFFFF", font=(tema.FUENTE, 9, "bold"), anchor="w",
+                           justify="left", wraplength=760)
+            lbl.pack(anchor="w")
+            self._tbo_lbl_arch[clave] = lbl
+            self._boton(caja, "Cargar archivo…", lambda c=clave: self._tbo_cargar_archivo(c), "Naranja"
+                        ).pack(side="right", padx=(12, 0))
+        s2 = self._seccion(p, "2. RESULTADO EN «ASOCIADOS TBO»", "lupa")
+        s2.pack(fill="x", pady=6, padx=6)
+        self.lbl_tbo_res = ttk.Label(s2, text="", font=(tema.FUENTE, 10), foreground=tema.NAVY, wraplength=900,
+                                     justify="left")
+        self.lbl_tbo_res.pack(anchor="w")
+        b = ttk.Frame(s2)
+        b.pack(anchor="w", pady=(10, 0))
+        self._boton(b, "Recalcular coincidencias", self._tbo_recalcular).pack(side="left")
+        self._boton(b, "Ir a «Asociados TBO»", lambda: self.nb.select(self.tabs["Asociados TBO"]), "Gris"
+                    ).pack(side="left", padx=6)
+        ttk.Label(s2, text="Regla: un repuesto coincide con un cambio del TBO si se consumió el mismo día y en el mismo "
+                           "equipo. Alta = 2 o más veces, en al menos el 50 % de los cambios y 3 veces sobre lo "
+                           "esperable por azar; Media = 2 o más, 25 % y 2 veces; el resto, Baja. CPH = categoría "
+                           "«CPH» en la Proyección o N° de parte en la hoja «CPH» del Registro.",
+                  style="Nota.TLabel", wraplength=900, justify="left").pack(anchor="w", pady=(10, 0))
+
+    def _tbo_cargar_archivo(self, clave):
+        _c, cfg, titulo, _a, fn = next(x for x in self.ARCHIVOS_TBO if x[0] == clave)
+        ruta = filedialog.askopenfilename(parent=self, title=f"Cargar «{titulo}»",
+                                          filetypes=[("Libro de Excel", "*.xlsx *.xlsm")])
+        if not ruta:
+            return
+        self.configure(cursor="watch")
+        self.update_idletasks()
+        try:
+            d = fn(ruta)
+        except Exception as ex:
+            self.configure(cursor="")
+            self.ui.error(f"No fue posible leer «{titulo}».\nDetalle: {ex}")
+            return
+        d["cargado"] = dt.datetime.now().replace(microsecond=0).isoformat(sep=" ")
+        self.repo.set_config(cfg, d)
+        msg = f"«{titulo}» cargado ({d['fuente']}, {len(d['filas'])} filas)."
+        if clave in ("registro", "proy"):
+            n = self._tbo_recalcular(silencioso=True)
+            if n:
+                msg += f"\n\nCoincidencias recalculadas: {n}."
+            else:
+                otro = "Proyección TBO" if clave == "registro" else "Registro total de consumos"
+                msg += f"\n\nFalta cargar «{otro}» para recalcular las coincidencias."
+        else:
+            self._tbo_cache = None
+            self._refrescar_tbo()
+        self.configure(cursor="")
+        self._refrescar_tbo_carga()
+        self.ui.info(msg)
+
+    def _tbo_recalcular(self, silencioso=False):
+        reg, proy = self.repo.get_config("tbo_fuente_registro"), self.repo.get_config("tbo_fuente_proy")
+        if not reg or not proy:
+            if not silencioso:
+                self.ui.aviso("Cargue primero «Registro total de consumos» y «Proyección TBO».")
+            return ""
+        d = ta.analizar(reg, proy)
+        self.repo.set_config("tbo_datos", d)
+        self._tbo_cache = None
+        self._refrescar_tbo()
+        self._refrescar_tbo_carga()
+        c = Counter(a["relacion"] for a in d["asociados"])
+        res = (f"{len(d['tbos'])} TBO · {sum(1 for t in d['tbos'] if t['cph'])} CPH · Alta {c['Alta']} · "
+               f"Media {c['Media']} · Baja {c['Baja']}")
+        if not silencioso:
+            self.ui.info(f"Coincidencias recalculadas: {res}.")
+        return res
+
+    def _refrescar_tbo_carga(self):
+        for clave, cfg, _t, _a, _f in self.ARCHIVOS_TBO:
+            d = self.repo.get_config(cfg)
+            lbl = self._tbo_lbl_arch[clave]
+            if d:
+                extra = {"registro": lambda: f"{len(d['filas'])} consumos · {len(d.get('cph', []))} filas CPH",
+                         "proy": lambda: f"{len(d['filas'])} filas · {len({f['np'] for f in d['filas']})} N° de parte "
+                                         f"TBO distintos",
+                         "proc": lambda: " · ".join(f"{s}: {sum(1 for f in d['filas'] if f['situacion'] == s)}"
+                                                    for s in ta.ESTADOS_PROC)}[clave]()
+                cuando = f" el {fmt_fechahora(d['cargado'])}" if d.get("cargado") else ""
+                lbl.configure(text=f"✔ Cargado: «{d['fuente']}»{cuando} · {extra}",
+                              foreground=tema.VERDE)
+            else:
+                lbl.configure(text="✖ Sin cargar", foreground="#A12A2A")
+        datos = self._tbo_datos()
+        c = Counter(a["relacion"] for a in datos["asociados"])
+        con_c = sum(1 for t in datos["tbos"] if t.get("cambios", 1))
+        if datos.get("origen") == "calculado":
+            txt = (f"Análisis calculado el {fmt_fechahora(datos.get('calculado'))} con «{datos.get('fuente', '')}»"
+                   + (f" (consumos del {fmt_fecha(datos['periodo'][0])} al {fmt_fecha(datos['periodo'][1])})"
+                      if datos.get("periodo") else "")
+                   + f".\n{len(datos['tbos'])} TBO ({sum(1 for t in datos['tbos'] if t.get('cph'))} CPH), "
+                     f"{con_c} con cambios en el registro · repuestos asociados: Alta {c['Alta']} · "
+                     f"Media {c['Media']} · Baja {c['Baja']}.")
+        else:
+            txt = (f"Se está usando el análisis incluido en el programa ({len(datos['tbos'])} TBO). Cargue el Registro "
+                   "y la Proyección para ver todos los TBO.")
+        if datos.get("con_proc"):
+            n = Counter(t["proc"] for t in datos["tbos"])
+            txt += ("\nProcedimientos: " + " · ".join(f"{s} {n.get(s, 0)}" for s in ta.ESTADOS_PROC)
+                    + f" · sin registro {n.get('—', 0)}.")
+        self.lbl_tbo_res.configure(text=txt)
 
     def _reporte_horas(self):
         eqs = [(eq, f"{self.m.modelo_de(eq)}  ·  PM {fmt_tipo(self.m.estado(eq)['sugerido'])}"
@@ -2299,7 +2497,8 @@ class App(tk.Tk):
                            ("Aceites por semanas", self._refrescar_semanas), ("Kits a solicitar", self._refrescar_kits_sol),
                            ("Kits PM", self._refrescar_kits_pm), ("Lecturas", self._refrescar_lecturas),
                            ("Configuración", self._refrescar_config), ("Asociados TBO", self._refrescar_tbo),
-                           ("Carta de lubricación", self._refrescar_carta)):
+                           ("Carta de lubricación", self._refrescar_carta),
+                           ("Actualizar datos TBO", self._refrescar_tbo_carga)):
             self._latido()
             try:
                 fn()
