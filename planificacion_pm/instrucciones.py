@@ -61,7 +61,8 @@ TEXTO = """
 
 # F2. Asociados TBO
 1. Busque el TBO por N° de parte (o su supersedido) o descripción y agréguelo con doble clic o «Agregar»; hasta 5. Arriba se indica cuántos TBO hay, cuántos son CPH y cuántos tienen repuestos Alta o Media. «Ver solo CPH» filtra la lista.
-2. Columnas de la lista: CPH (categoría CPH en la Proyección o N° en la hoja CPH del Registro), Alta, Media y Procedimiento (verde = con procedimiento, amarillo = por confirmar, rojo = sin procedimiento, «—» = no figura en NP vencidos).
+1b. Filtros: «Estado» (Todos · Vencido o próximo · Vencido · Próximo · OK) mira cada equipo por separado: un TBO vencido en un equipo y próximo en otro aparece en ambos. «Procedimiento» (Todos · Con procedimiento · Por confirmar · Sin procedimiento · Sin registro) usa el archivo NP vencidos. Los filtros se combinan con el buscador y «Ver solo CPH»; «Quitar filtros» los limpia.
+2. Columnas de la lista: Estado (estado de la Proyección con sus equipos, ej. «Vencido (D10, D11) · OK (D14)»), CPH (categoría CPH en la Proyección o N° en la hoja CPH del Registro), Alta, Media y Procedimiento (verde = con procedimiento, amarillo = por confirmar, rojo = sin procedimiento, «—» = no figura en NP vencidos).
 3. Para cada TBO elegido: encabezado con la marca CPH y su categoría, la ficha de procedimiento por flota (Con procedimiento: descripción, procedimiento, acción indicada, observación y carpeta · Por confirmar: descripción, procedimiento candidato, duda, qué confirmar y carpeta · Sin procedimiento: descripción y motivo) y los repuestos asociados con su coincidencia Alta (verde) o Media (amarillo); «Incluir coincidencia Baja» muestra también las de baja. Doble clic en un repuesto muestra la observación completa.
 4. «Consolidado» junta los repuestos de los TBO elegidos sin duplicados. «Exportar Excel» y «Exportar PDF» incluyen la marca CPH y la ficha de procedimiento.
 

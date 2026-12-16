@@ -409,3 +409,23 @@ def test_tbo_desde_archivos(tmp_path):
     exportar_tbo_excel(res, str(tmp_path / "t.xlsx"), "u")
     exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", datos["fuente"])
     assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"
+
+
+def test_tbo_filtros_estado_y_procedimiento(tmp_path):
+    from planificacion_pm import tbo, tbo_analisis as ta
+    _libros_tbo(tmp_path)
+    reg, proy = ta.leer_registro(tmp_path / "reg.xlsx"), ta.leer_proyeccion(tmp_path / "proy.xlsx")
+    r = Repositorio(tmp_path / "t.db")
+    r.set_config("tbo_datos", ta.analizar(reg, proy))
+    r.set_config("tbo_fuente_proc", ta.leer_procedimientos(tmp_path / "np.xlsx"))
+    d = tbo.cargar(r)
+    a = next(t for t in d["tbos"] if t["np"] == "TBO-A")
+    assert tbo.texto_estado(a) == "Vencido (D1) · OK (D2)"
+    nps = lambda **k: [t["np"] for t in tbo.buscar(d, "", **k)]  # noqa: E731
+    assert nps(estado="Vencido") == ["TBO-A"] and nps(estado="Vencido o próximo") == ["TBO-A"]
+    assert nps(estado="OK") == ["TBO-A", "TBO-B"]            # independiente: TBO-A también está OK en D2
+    assert nps(estado="Próximo") == []
+    assert nps(proc="Con procedimiento") == ["TBO-A"] and nps(proc="Por confirmar") == ["TBO-A"]
+    assert nps(proc="Sin procedimiento") == ["TBO-B"] and nps(proc="Sin registro (—)") == []
+    assert nps(estado="Vencido", proc="Sin procedimiento") == []
+    assert tbo.nombre_estado("PRÓXIMO") == "Próximo" and tbo.nombre_estado("VENCIDO") == "Vencido"

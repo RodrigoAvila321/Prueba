@@ -99,6 +99,15 @@ def cargar(repo) -> dict:
             t["categoria"] = next((x for x in c if "CPH" in x.upper()), next(iter(c), ""))
         t.setdefault("alias", [])
         t.setdefault("np_sup", "")
+    estados = {}
+    for r in d.get("registro", []):
+        e = nombre_estado(r.get("estado"))
+        if e and r.get("equipo"):
+            lst = estados.setdefault(r["np"], OrderedDict()).setdefault(e, [])
+            if r["equipo"] not in lst:
+                lst.append(r["equipo"])
+    for t in d["tbos"]:
+        t["estados"] = {e: sorted(eqs) for e, eqs in estados.get(t["np"], {}).items()}
     proc = repo.get_config("tbo_fuente_proc") if repo is not None else None
     idx = ta.indice_procedimientos(proc)
     for t in d["tbos"]:
@@ -108,14 +117,52 @@ def cargar(repo) -> dict:
     return d
 
 
+ESTADOS_TBO = ("Vencido", "Próximo", "OK")
+FILTROS_ESTADO = ("Todos", "Vencido o próximo", "Vencido", "Próximo", "OK")
+FILTROS_PROC = ("Todos", "Con procedimiento", "Por confirmar", "Sin procedimiento", "Sin registro (—)")
+
+
+def nombre_estado(v) -> str:
+    """«VENCIDO» -> «Vencido», «PRÓXIMO»/«PROXIMO» -> «Próximo», «OK» -> «OK»."""
+    t = str(v or "").strip().upper().replace("Ó", "O")
+    return {"VENCIDO": "Vencido", "PROXIMO": "Próximo", "OK": "OK"}.get(t, str(v or "").strip().capitalize())
+
+
+def texto_estado(t: dict) -> str:
+    """«Vencido (D10, D11) · Próximo (D14) · OK (D15)», sin jerarquía entre estados."""
+    est = t.get("estados") or {}
+    orden = [e for e in ESTADOS_TBO if e in est] + [e for e in est if e not in ESTADOS_TBO]
+    return " · ".join(f"{e} ({', '.join(est[e])})" for e in orden)
+
+
+def cumple_estado(t: dict, filtro: str) -> bool:
+    est = t.get("estados") or {}
+    if not filtro or filtro == "Todos":
+        return True
+    if filtro == "Vencido o próximo":
+        return "Vencido" in est or "Próximo" in est
+    return filtro in est
+
+
+def cumple_proc(t: dict, filtro: str) -> bool:
+    if not filtro or filtro == "Todos":
+        return True
+    sit = {f["situacion"] for f in t.get("fichas", [])}
+    if filtro.startswith("Sin registro"):
+        return not sit
+    return filtro in sit
+
+
 def etiqueta(t: dict) -> str:
     return f"{t['np']} | {t['desc']}"
 
 
-def buscar(datos: dict, texto: str, solo_cph: bool = False) -> list[dict]:
+def buscar(datos: dict, texto: str, solo_cph: bool = False, estado: str = "Todos",
+           proc: str = "Todos") -> list[dict]:
+    """Filtra por texto (N° de parte, supersedido o descripción), CPH, estado en algún equipo y procedimiento."""
     t = (texto or "").strip().lower()
     return [x for x in datos["tbos"]
-            if (not solo_cph or x.get("cph"))
+            if (not solo_cph or x.get("cph")) and cumple_estado(x, estado) and cumple_proc(x, proc)
             and (not t or t in x["np"].lower() or t in x["desc"].lower()
                  or any(t in a.lower() for a in x.get("alias", [])))]
 

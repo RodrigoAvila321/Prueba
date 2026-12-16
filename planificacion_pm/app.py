@@ -1566,11 +1566,24 @@ class App(tk.Tk):
         self.var_tbo_cph = tk.BooleanVar(value=False)
         ttk.Checkbutton(fb, text="Ver solo CPH", variable=self.var_tbo_cph,
                         command=self._tbo_lista).pack(side="left", padx=(12, 0))
+        ff = ttk.Frame(izq)
+        ff.pack(fill="x", pady=(0, 6))
+        ttk.Label(ff, text="Estado:").pack(side="left")
+        self.var_tbo_est = tk.StringVar(value="Todos")
+        cb = ttk.Combobox(ff, textvariable=self.var_tbo_est, values=tbo.FILTROS_ESTADO, state="readonly", width=18)
+        cb.pack(side="left", padx=(6, 16))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._tbo_lista())
+        ttk.Label(ff, text="Procedimiento:").pack(side="left")
+        self.var_tbo_proc = tk.StringVar(value="Todos")
+        cb = ttk.Combobox(ff, textvariable=self.var_tbo_proc, values=tbo.FILTROS_PROC, state="readonly", width=20)
+        cb.pack(side="left", padx=(6, 16))
+        cb.bind("<<ComboboxSelected>>", lambda _e: self._tbo_lista())
+        self._boton(ff, "Quitar filtros", self._tbo_sin_filtros, "Gris").pack(side="left")
         self.lbl_tbo_total = ttk.Label(izq, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_tbo_total.pack(anchor="e", pady=(0, 4))
         m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
-                                     ("c", "CPH", 55, "center"), ("a", "Alta", 50, "center"), ("m", "Media", 55, "center"),
-                                     ("p", "Procedimiento", 200, "w")], height=11)
+                                     ("c", "CPH", 50, "center"), ("a", "Alta", 45, "center"), ("m", "Media", 50, "center"),
+                                     ("e", "Estado", 230, "w"), ("p", "Procedimiento", 190, "w")], height=11)
         self._tbo_columnas(self.tv_tbo, "d")
         for tag, bg in (("p_con", "#DFF3E6"), ("p_por", "#FFF1CC"), ("p_sin", "#FADBD8")):
             self.tv_tbo.tag_configure(tag, background=bg)
@@ -1636,13 +1649,14 @@ class App(tk.Tk):
 
     def _tbo_lista(self):
         datos = self._tbo_datos()
-        self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get(), bool(self.var_tbo_cph.get()))
+        self._tbo_visibles = tbo.buscar(datos, self.var_tbo_buscar.get(), bool(self.var_tbo_cph.get()),
+                                        self.var_tbo_est.get(), self.var_tbo_proc.get())
         filas, tags = [], []
         marca = {"Con procedimiento": "p_con", "Por confirmar": "p_por", "Sin procedimiento": "p_sin"}
         for i, t in enumerate(self._tbo_visibles):
             c = self._tbo_cuenta.get(t["np"], {})
             filas.append([t["np"], t["desc"], "CPH" if t.get("cph") else "", str(c.get("Alta", 0)),
-                          str(c.get("Media", 0)), t.get("proc", "")])
+                          str(c.get("Media", 0)), tbo.texto_estado(t), t.get("proc", "")])
             tg = []
             if marca.get(t.get("proc")):
                 tg.append(marca[t["proc"]])
@@ -1661,6 +1675,13 @@ class App(tk.Tk):
         self.lbl_tbo_total.configure(text=f"TBO en el listado: {total}  ·  {n_cph} CPH  ·  {con} con Alta/Media  ·  "
                                           f"{total - con} sin asociados"
                                           + (f"  ·  mostrando {len(filas)}" if len(filas) != total else ""))
+
+    def _tbo_sin_filtros(self):
+        self.var_tbo_est.set("Todos")
+        self.var_tbo_proc.set("Todos")
+        self.var_tbo_cph.set(False)
+        self.var_tbo_buscar.set("")
+        self._tbo_lista()
 
     def _tbo_agregar(self):
         s = self.tv_tbo.selection()
