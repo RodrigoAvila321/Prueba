@@ -6,8 +6,8 @@ import datetime as dt
 from collections import OrderedDict, defaultdict
 
 from .db import Repositorio
-from .util import (ORIGEN_NO, es_num, fmt_fecha, fmt_pct, fmt_tipo, mismo_texto, primer_dia_mes, redondear,
-                   redondear_arriba, semana_iso)
+from .util import (ORIGEN_NO, es_num, fmt_fecha, fmt_num, fmt_pct, fmt_tipo, mismo_texto, primer_dia_mes,
+                   redondear, redondear_arriba, semana_iso)
 
 N_PROY_EQUIPO = 120     # PM proyectadas por equipo (CalcFlota)
 N_PROY_PANEL = 30       # PM de la hoja Proyección
@@ -651,44 +651,88 @@ class Motor:
                     total_bruto=sum(f["valor_bruto"] for f in filas),
                     total_ahorro=sum(f["ahorro"] for f in filas))
 
-    def calculo_pedido(self, sem: dict, nn: dict) -> dict:
-        """Explicación del pedido por aceite: consumo final del plazo (sin margen) → margen → necesidad → disponible
-        (stock + en camino, o saldo de la proyección anterior) → falta → tarros → $. No cambia ningún cálculo."""
+    def dias_pedido(self) -> int:
+        """Días que demora un pedido de aceite en llegar (configurable en «Aceites por semanas»)."""
+        v = self.repo.get_config("dias_pedido", 14)
+        return int(float(v)) if es_num(v) and float(v) >= 0 else 14
+
+    def plan_pedido(self, sem: dict, nn: dict, dias: int | None = None) -> dict:
+        """«Qué y cuándo pedir» por aceite: consumos del plazo (sin margen) + margen = total con margen; menos lo
+        disponible (stock + solicitado + en tránsito, o el saldo de la proyección anterior) = falta → tarros a pedir.
+        «Se acaba el» = día en que el consumo acumulado semana a semana supera lo disponible; «Pedir antes del» = ese día
+        menos los días que demora un pedido. No cambia los cálculos de consumo ni de tarros."""
+        dias = self.dias_pedido() if dias is None else int(dias)
         tarro = float(self.p["tarro"])
-        margen = float(self.p["margen"])
         por = {f["parte"]: f for f in nn["filas"]}
         inv = nn.get("modo") == "inventario"
         filas = []
         for f in sem["filas"]:
-            n = por.get(f["parte"], {})
+            pt = f["parte"]
+            n = por.get(pt, {})
             if inv:
-                stock, camino = n.get("stock", 0.0), (n.get("solicitado", 0.0) + n.get("transito", 0.0)) * tarro
-                disp = n.get("disponible", stock + camino)
+                stock, sol, tra = n.get("stock", 0.0), n.get("solicitado", 0.0), n.get("transito", 0.0)
+                disp = stock + (sol + tra) * tarro
             else:
-                stock, camino = None, None
+                stock = sol = tra = None
                 disp = n.get("saldo", 0.0)
-            filas.append(dict(parte=f["parte"], nombre=f["nombre"], consumo=f["total"], margen=f["margen"],
-                              necesidad=f["con_margen"], stock=stock, camino=camino, disponible=disp,
-                              queda=disp - f["total"], falta=n.get("neta", f["con_margen"]),
-                              tarros=n.get("tarros", f["tarros"]), precio=n.get("precio", f["precio"]),
-                              valor=n.get("valor", f["valor"])))
+            falta = max(0.0, f["con_margen"] - disp)
+            tarros = redondear_arriba(falta / tarro) if tarro else 0
+            # día en que se acaba lo disponible (consumo real, sin margen)
+            agota, acum = None, 0.0
+            for w in sem["semanas"]:
+                lw = w["litros"].get(pt, 0.0)
+                if lw > 0 and acum + lw > disp + 1e-9:
+                    dias_w = (min(w["fin"], sem["fin"]) - w["ini"]).days + 1
+                    frac = max(0.0, (disp - acum) / lw)
+                    agota = w["ini"] + _d(min(dias_w - 1, int(frac * dias_w)))
+                    break
+                acum += lw
+            pedir = agota - _d(dias) if agota else None
+            if agota:
+                estado = "ya" if pedir <= self.hoy else ("pronto" if (pedir - self.hoy).days <= 7 else "pedir")
+            else:
+                estado = "margen" if tarros > 0 else "alcanza"
+            filas.append(dict(parte=pt, nombre=f["nombre"], por_eq=f["por_eq"], consumo=f["total"], margen=f["margen"],
+                              necesidad=f["con_margen"], stock=stock, solicitado=sol, transito=tra,
+                              camino=((sol or 0) + (tra or 0)) * tarro if inv else None, disponible=disp,
+                              falta=falta, tarros=tarros, precio=self.precio(pt), valor=tarros * self.precio(pt),
+                              agota=agota, pedir=pedir, estado=estado))
         tot = {k: sum((x[k] or 0) for x in filas) for k in ("consumo", "margen", "necesidad", "disponible", "falta",
                                                              "tarros", "valor")}
-        if inv:
-            tot["stock"] = sum(x["stock"] for x in filas)
-            tot["camino"] = sum(x["camino"] for x in filas)
-        tot["queda"] = tot["disponible"] - tot["consumo"]
-        t = fmt_tipo(tarro)
-        origen = ("lo que ya hay en bodega (stock) y lo que viene en camino (solicitado + en tránsito)" if inv else
-                  ("el saldo que queda de lo pedido en la proyección anterior" if nn.get("hay") else
-                   "lo disponible (no se informó stock ni proyección anterior, así que se pide toda la necesidad)"))
-        nota = (f"Cómo se lee: el consumo final es lo que se usará en todo el plazo ({fmt_fecha(sem['ini'])} al "
-                f"{fmt_fecha(sem['fin'])}: PM ejecutadas y proyectadas más el consumo diario), sin margen. Se le suma "
-                f"un margen de seguridad de {fmt_pct(margen)} y a esa necesidad se le descuenta {origen}. Lo que falta "
-                f"se divide por {t} L por tarro y se redondea hacia arriba: eso es lo que se solicita. «Queda / falta» "
-                f"indica si lo disponible alcanza solo para el consumo real, antes del margen.")
-        return dict(modo="inventario" if inv else "proyeccion", filas=filas, total=tot, nota=nota, tarro=tarro,
-                    margen=margen)
+        for k in ("stock", "solicitado", "transito", "camino"):
+            tot[k] = sum((x[k] or 0) for x in filas) if inv else None
+        return dict(modo="inventario" if inv else "proyeccion", hay_anterior=bool(nn.get("hay")), filas=filas,
+                    total=tot, dias=dias, tarro=tarro, margen=float(self.p["margen"]), ini=sem["ini"], fin=sem["fin"])
+
+    @staticmethod
+    def texto_cuando(f: dict) -> tuple[str, str]:
+        """(«Se acaba el», «Pedir antes del») en texto."""
+        if f["agota"]:
+            return fmt_fecha(f["agota"]), ("¡Pedir ya!" if f["estado"] == "ya" else fmt_fecha(f["pedir"]))
+        if f["estado"] == "margen":
+            return "Alcanza el plazo", "Solo por margen"
+        return "Alcanza el plazo", "No pedir"
+
+    def detalle_pedido(self, f: dict, plan: dict) -> str:
+        """Explicación en palabras de un aceite del plan de pedido."""
+        n, t = fmt_num, fmt_tipo(plan["tarro"])
+        txt = (f"{f['parte']} {f['nombre']}: consumo del plazo {n(f['consumo'])} L + margen {fmt_pct(plan['margen'])} "
+               f"{n(f['margen'])} L = {n(f['necesidad'])} L.  ")
+        if plan["modo"] == "inventario":
+            txt += (f"Stock {n(f['stock'])} L + solicitado {n(f['solicitado'])} tarro(s) + en tránsito "
+                    f"{n(f['transito'])} tarro(s) × {t} L = {n(f['disponible'])} L disponibles.  ")
+        else:
+            txt += f"Saldo de la proyección anterior: {n(f['disponible'])} L.  "
+        txt += f"Falta {n(f['falta'])} L → {f['tarros']} tarro(s) de {t} L (${n(f['valor'])}).  "
+        if f["agota"]:
+            txt += (f"Con el consumo semana a semana lo disponible se acaba el {fmt_fecha(f['agota'])}; como un pedido "
+                    f"demora {plan['dias']} días, hay que pedir antes del {fmt_fecha(f['pedir'])}"
+                    + (" (¡ya!)." if f["estado"] == "ya" else "."))
+        elif f["estado"] == "margen":
+            txt += "Lo disponible alcanza para el consumo del plazo; se pide solo para cubrir el margen de seguridad."
+        else:
+            txt += "Lo disponible alcanza para todo el plazo con margen: no hay que pedir."
+        return txt
 
     def horas_pm(self, equipos: list[str]) -> list[dict]:
         """Datos del reporte «Horas para la PM programada» de los equipos elegidos."""

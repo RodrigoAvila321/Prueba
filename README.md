@@ -93,7 +93,7 @@ son solo de Windows. Para probarla en otro sistema sin compilar: `PLANPM_DEMO=1 
 | _(nuevo)_ | **Reporte horas a PM (PDF)**: equipos elegidos, horas que faltan para la PM programada |
 | _(nuevo)_ | **Inventario y pedidos** en Aceites por semanas: stock (L), solicitado y en tránsito (tarros) se descuentan de lo que hay que pedir |
 | _(nuevo)_ | **Precios por tarro** (Configuración) con Total $ en Compra de aceites y Aceites por semanas |
-| _(nuevo)_ | **Necesidad neta** en Aceites por semanas: descuenta el saldo de la proyección anterior (desde / hasta) |
+| _(nuevo)_ | **Qué y cuándo pedir** en Aceites por semanas: consumos del plazo, stock / solicitado / en tránsito (o saldo de la proyección anterior), lo que falta, tarros a pedir y fecha para pedir según los días de demora |
 | _(nuevo)_ | **Resumen de PM (PDF)**: pregunta Turno A / B y período; PM ejecutadas, cumplimiento en horas y días, aceites y su estado, puntos clave y firmas |
 | `InstalarBotones`, `AjustarSemana`, `IrA…` | Ya no se necesitan (los botones y pestañas son parte del programa) |
 

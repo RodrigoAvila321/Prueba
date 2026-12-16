@@ -184,25 +184,25 @@ def test_exportar_pedido(tmp_path):
     m = Motor(r, hoy=dt.date(2026, 1, 15))
     exportar_pedido(m, dt.date(2026, 1, 15), 1, str(tmp_path / "p.xlsx"), "u")
     wb = openpyxl.load_workbook(tmp_path / "p.xlsx")
-    assert wb.sheetnames == ["Pedido", "Cálculo del pedido"]
+    assert wb.sheetnames == ["Pedido"]
     ws = wb["Pedido"]
-    fila = [c.value for c in ws[7] if c.value is not None]
-    assert "P9" in [c.value for row in ws.iter_rows(min_row=7) for c in row]
-    assert str(ws["A1"].value).startswith("PEDIDO DE ACEITES") and fila
-    # explicación del pedido: consumo final 7 días × 20 L = 140 L; stock 100 L
-    s = m.semanas(dt.date(2026, 1, 15), 1)
-    c = m.calculo_pedido(s, m.necesidad_neta(s, None, None))
-    p9 = next(f for f in c["filas"] if f["parte"] == "P9")
+    assert str(ws["A1"].value).startswith("PEDIDO DE ACEITES")
+    hdr = [c.value for c in ws[5]]
+    assert not any(str(h).startswith(("=", "+")) for h in hdr if h)              # sin #NOMBRE?
+    assert "Consumos total (L)" in hdr and "Tarros (208 L) a pedir" in hdr and "Precio unitario (referencial)" in hdr
+    fila = next(r for r in ws.iter_rows(min_row=6, values_only=True) if r[0] == "P9")
+    d = dict(zip(hdr, fila))
     mg = float(m.p["margen"])
-    assert c["modo"] == "inventario" and p9["consumo"] == 140 and p9["stock"] == 100 and p9["queda"] == -40
-    assert abs(p9["necesidad"] - 140 * (1 + mg)) < 1e-6 and abs(p9["falta"] - (140 * (1 + mg) - 100)) < 1e-6
-    assert "consumo final" in c["nota"]
-    hdr = [c.value for c in ws[6]]
-    assert hdr[2] == "Consumo del plazo (L)" and "Falta comprar (L)" in hdr and "Necesidad neta (L)" not in hdr
-    fila_p9 = next(r for r in ws.iter_rows(min_row=7, values_only=True) if r[0] == "P9")
-    assert fila_p9[2] == 140 and abs(fila_p9[2] + fila_p9[3] - fila_p9[4]) < 1e-6   # consumo + margen = necesidad
-    wc = wb["Cálculo del pedido"]
-    assert wc["C4"].value == "Consumo final del plazo (L)" and "P9" in [x.value for x in wc["A"]]
+    assert d["Consumos total (L)"] == 140 and d["Stock bodega (L)"] == 100
+    assert abs(d["Falta (L)"] - (140 * (1 + mg) - 100)) < 1e-6
+    # plan: 20 L/día y 100 L de stock -> se acaba al 6.° día (20-01); con 14 días de demora ya hay que pedir
+    s = m.semanas(dt.date(2026, 1, 15), 1)
+    plan = m.plan_pedido(s, m.necesidad_neta(s, None, None))
+    p9 = next(f for f in plan["filas"] if f["parte"] == "P9")
+    assert p9["agota"] == dt.date(2026, 1, 20) and p9["estado"] == "ya" and m.texto_cuando(p9)[1] == "¡Pedir ya!"
+    assert "se acaba el 20-01-2026" in m.detalle_pedido(p9, plan)
+    plan2 = m.plan_pedido(s, m.necesidad_neta(s, None, None), dias=2)
+    assert next(f for f in plan2["filas"] if f["parte"] == "P9")["pedir"] == dt.date(2026, 1, 18)
 
 
 def test_pantalla_de_carga(tmp_path):

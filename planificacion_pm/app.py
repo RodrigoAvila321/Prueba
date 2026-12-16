@@ -1238,7 +1238,7 @@ class App(tk.Tk):
         self.lbl_sem.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(s1, text="Fechas dd-mm-aaaa, desde el 01-01-2023. Hasta hoy se cuentan las PM ejecutadas (Historial); "
                            "desde hoy, las proyectadas. Cada semana son 7 días desde la fecha de inicio. La proyección "
-                           "anterior se usa para descontar lo ya pedido (sección 4); déjela vacía si no hubo.",
+                           "anterior se usa para descontar lo ya pedido cuando no hay inventario; déjela vacía si no hubo.",
                   style="Nota.TLabel", wraplength=1150).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         si = self._seccion(p, "INVENTARIO Y PEDIDOS (opcional) · se descuentan de lo que hay que pedir", "litros")
         si.pack(fill="x", pady=6, padx=6)
@@ -1266,32 +1266,29 @@ class App(tk.Tk):
             self.vars_inv[pt] = vs
         bi = ttk.Frame(si)
         bi.grid(row=2 + len(self.vars_inv), column=0, columnspan=5, sticky="w", pady=(8, 0))
+        ttk.Label(bi, text="Días que demora un pedido:").pack(side="left")
+        self.var_dias_ped = tk.StringVar(value=str(self.m.dias_pedido()))
+        ttk.Entry(bi, textvariable=self.var_dias_ped, width=5, justify="center").pack(side="left", padx=(6, 14))
         self._boton(bi, "Calcular", self._calcular_semanas).pack(side="left")
         self._boton(bi, "Exportar pedido", self._exportar_pedido, "Verde").pack(side="left", padx=(6, 0))
         self._boton(bi, "Limpiar inventario", self._limpiar_inventario, "Gris").pack(side="left", padx=6)
         self.lbl_inv = ttk.Label(bi, text="", style="Nota.TLabel")
         self.lbl_inv.pack(side="left", padx=10)
-        self.s_sw2 = self._seccion(p, "2. ACEITES DEL PLAZO")
+        self.s_sw2 = self._seccion(p, "2. QUÉ Y CUÁNDO PEDIR", "litros")
         self.s_sw2.pack(fill="x", pady=6, padx=6)
+        self.lbl_sw2 = ttk.Label(self.s_sw2, text="", style="Nota.TLabel", wraplength=1100, justify="left")
+        self.lbl_sw2.pack(anchor="w", pady=(0, 6))
         self.sw2_marco = ttk.Frame(self.s_sw2)
         self.sw2_marco.pack(fill="x")
+        self.lbl_sw2_det = tk.Label(self.s_sw2, text="Haga clic en un aceite para ver el detalle del cálculo.",
+                                    background="#F1F4F8", foreground=tema.NAVY, font=(tema.FUENTE, 10), anchor="w",
+                                    justify="left", wraplength=1100, padx=12, pady=10)
+        self.lbl_sw2_det.pack(fill="x", pady=(8, 0))
         s3 = self._seccion(p, "3. SEMANA A SEMANA (litros sin margen · PM de cada equipo en la semana; «(ejec.)» = "
                               "registrada en el Historial)")
         s3.pack(fill="x", pady=6, padx=6)
         self.sw3_marco = ttk.Frame(s3)
         self.sw3_marco.pack(fill="x")
-        self.s_sw4 = self._seccion(p, "4. NECESIDAD NETA · lo que hay que pedir", "litros")
-        self.s_sw4.pack(fill="x", pady=6, padx=6)
-        self.lbl_sw4 = ttk.Label(self.s_sw4, text="", style="Nota.TLabel", wraplength=1150, justify="left")
-        self.lbl_sw4.pack(anchor="w", pady=(0, 6))
-        self.sw4_marco = ttk.Frame(self.s_sw4)
-        self.sw4_marco.pack(fill="x")
-        self.s_sw5 = self._seccion(p, "5. CONSUMO DEL PLAZO Y CÁLCULO DEL PEDIDO · por qué se pide esto", "litros")
-        self.s_sw5.pack(fill="x", pady=6, padx=6)
-        self.sw5_marco = ttk.Frame(self.s_sw5)
-        self.sw5_marco.pack(fill="x")
-        self.lbl_sw5 = ttk.Label(self.s_sw5, text="", style="Nota.TLabel", wraplength=1080, justify="left")
-        self.lbl_sw5.pack(anchor="w", pady=(8, 0))
 
     def _refrescar_semanas(self):
         _, _, ini, n = self._periodo_actual()
@@ -1301,20 +1298,7 @@ class App(tk.Tk):
         self.var_sn.set(str(s["n"]))
         self.lbl_sem.configure(text=f"Plazo: {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])} ({s['n']} semana(s), "
                                     f"{s['dias']} días)")
-        m = self.m
         eqs = s["equipos"]
-        self.s_sw2.configure(text=f"2. ACEITES DEL PLAZO {fmt_fecha(s['ini'])} AL {fmt_fecha(s['fin'])} "
-                                  "(PM ejecutadas hasta hoy + proyectadas)")
-        cols = [("p", "N° parte", 68, "w"), ("n", "Lubricante", 205, "w"),
-                *[(f"q{i}", e, 55, "center") for i, e in enumerate(eqs)], ("t", "Total (L)", 75, "center"),
-                ("mg", f"Margen {fmt_pct(m.p['margen'])}", 85, "center"), ("cm", "Con margen (L)", 100, "center"),
-                ("ta", f"Tarros ({fmt_tipo(m.p['tarro'])} L)", 90, "center"), ("so", "Sobrante (L)", 85, "center"),
-                ("pu", "Precio unitario", 100, "center"), ("vt", "Total $", 110, "center")]
-        filas = [[f["parte"], f["nombre"], *f["por_eq"], f["total"], f["margen"], f["con_margen"], f["tarros"],
-                  f["sobrante"], _pesos(f["precio"]), _pesos(f["valor"])] for f in s["filas"]]
-        tot = ["TOTAL", ""] + [sum(r[i] for r in filas) for i in range(2, len(cols) - 2)] + ["", _pesos(s["total_valor"])]
-        npm = ["", "N° de PM", *s["n_pm"], s["n_pm_total"], "", "", "", "", "", ""]
-        self._reemplazar_tabla(self.sw2_marco, cols, filas + [tot, npm], [""] * len(filas) + ["total", "total"])
         partes = s["partes"]
         cols = [("s", "Semana", 60, "center"), ("p", "Período", 150, "w"), ("i", "Sem. ISO", 70, "center"),
                 *[(f"e{i}", e, 160, "w") for i, e in enumerate(eqs)], ("n", "N° PM", 60, "center"),
@@ -1341,93 +1325,63 @@ class App(tk.Tk):
         self.lbl_inv.configure(text="Inventario en uso para calcular lo que hay que pedir." if activo else
                                "Sin inventario: se usa la proyección anterior (si la hay).")
         nn = self.m.necesidad_neta(s, a1, a2)
-        self._refrescar_calculo_pedido(s, nn)
-        tarro = fmt_tipo(self.m.p["tarro"])
-        if nn.get("modo") == "inventario":
-            self.lbl_sw4.configure(text=f"Descontando inventario: disponible = stock (L) + (solicitado + en tránsito) × "
-                                        f"{tarro} L. Necesidad = consumo del plazo + margen. Falta comprar = necesidad "
-                                        f"− disponible (0 si alcanza). Tarros a pedir = falta comprar / {tarro} L, "
-                                        f"redondeado hacia arriba. Se ahorran {nn['total_ahorro']} tarro(s) respecto "
-                                        "del cálculo sin descontar.")
-            cols = [("p", "N° parte", 66, "w"), ("n", "Lubricante", 170, "w"),
-                    ("cp", "Consumo plazo (L)", 118, "center"), ("mg", f"+ Margen {fmt_pct(self.m.p['margen'])}", 98,
-                                                                       "center"),
-                    ("ne", "Necesidad (L)", 92, "center"), ("tb", "Tarros brutos", 90, "center"),
-                    ("st", "Stock (L)", 72, "center"), ("so", "Solicitado (tarros)", 115, "center"),
-                    ("tr", "En tránsito (tarros)", 118, "center"), ("di", "Disponible (L)", 95, "center"),
-                    ("nn", "Falta comprar (L)", 115, "center"), ("tp", "Tarros a pedir", 98, "center"),
-                    ("pu", "Precio unitario", 100, "center"), ("vt", "Total $", 110, "center")]
-            filas, tags = [], []
-            for f in nn["filas"]:
-                filas.append([f["parte"], f["nombre"], f["consumo_plazo"], f["margen"], f["necesidad"], f["tarros_brutos"], f["stock"], f["solicitado"],
-                              f["transito"], f["disponible"], f["neta"], f["tarros"], _pesos(f["precio"]),
-                              _pesos(f["valor"])])
-                tags.append("verde" if f["ahorro"] > 0 else "")
-            tot = ["TOTAL", ""] + [sum(r[i] for r in filas) for i in range(2, 12)] + ["", _pesos(nn["total_valor"])]
-            self._reemplazar_tabla(self.sw4_marco, cols, filas + [tot], tags + ["total"])
-            return
-        if nn["hay"]:
-            txt = (f"Proyección anterior {fmt_fecha(a1)} al {fmt_fecha(a2)} · proyección actual {fmt_fecha(s['ini'])} al "
-                   f"{fmt_fecha(s['fin'])} ({nn['solape']} día(s) en común). Saldo = tarros pedidos antes × {tarro} L − "
-                   f"consumo entre el {fmt_fecha(a1)} y el {fmt_fecha(nn['fin_cons'])}. Falta comprar = (consumo del "
-                   f"plazo + margen) − saldo; tarros a pedir = falta comprar / {tarro} L. Se ahorran {nn['total_ahorro']} tarro(s) respecto del cálculo sin "
-                   "descontar.")
-        else:
-            txt = ("Sin proyección anterior: lo que falta comprar es la necesidad del plazo (consumo + margen). "
-                   "Escriba las fechas en «① Proyección anterior» y presione «Calcular» para descontar lo ya pedido.")
-        self.lbl_sw4.configure(text=txt)
-        cols = [("p", "N° parte", 68, "w"), ("n", "Lubricante", 180, "w"),
-                ("cp", "Consumo plazo (L)", 118, "center"), ("mg", f"+ Margen {fmt_pct(self.m.p['margen'])}", 98, "center"),
-                ("ne", "Necesidad (L)", 95, "center"), ("tb", "Tarros brutos", 92, "center"),
-                ("ta", "Tarros pedidos antes", 130, "center"), ("co", "Consumo desde entonces (L)", 170, "center"),
-                ("sa", "Saldo (L)", 80, "center"), ("nn", "Falta comprar (L)", 115, "center"),
-                ("tp", "Tarros a pedir", 98, "center"), ("pu", "Precio unitario", 100, "center"),
-                ("vt", "Total $", 110, "center")]
-        filas, tags = [], []
-        for f in nn["filas"]:
-            filas.append([f["parte"], f["nombre"], f["consumo_plazo"], f["margen"], f["necesidad"], f["tarros_brutos"],
-                          f["tarros_ant"], f["consumo"],
-                          f["saldo"], f["neta"], f["tarros"], _pesos(f["precio"]), _pesos(f["valor"])])
-            tags.append("verde" if f["ahorro"] > 0 else "")
-        filas.append(["TOTAL", "", sum(f["consumo_plazo"] for f in nn["filas"]), sum(f["margen"] for f in nn["filas"]),
-                      sum(f["necesidad"] for f in nn["filas"]),
-                      sum(f["tarros_brutos"] for f in nn["filas"]), sum(f["tarros_ant"] for f in nn["filas"]),
-                      sum(f["consumo"] for f in nn["filas"]), sum(f["saldo"] for f in nn["filas"]),
-                      sum(f["neta"] for f in nn["filas"]), nn["total_tarros"], "", _pesos(nn["total_valor"])])
-        self._reemplazar_tabla(self.sw4_marco, cols, filas, tags + ["total"])
+        self._refrescar_plan(s, nn)
 
-    def _refrescar_calculo_pedido(self, s, nn):
-        c = self.m.calculo_pedido(s, nn)
-        inv = c["modo"] == "inventario"
-        t = fmt_tipo(c["tarro"])
-        self.s_sw5.configure(text=f"5. CONSUMO DEL PLAZO Y CÁLCULO DEL PEDIDO · {fmt_fecha(s['ini'])} al "
-                                  f"{fmt_fecha(s['fin'])} · por qué se pide esto")
-        cols = [("p", "N° parte", 62, "w"), ("n", "Lubricante", 118, "w"),
-                ("c", "Consumo plazo (L)", 128, "center"), ("m", f"+ Margen {fmt_pct(c['margen'])}", 102, "center"),
-                ("ne", "= Necesidad", 88, "center")]
-        if inv:
-            cols += [("st", "Stock hoy", 78, "center"), ("ca", "En camino", 78, "center")]
-        cols += [("di", "− Disponible" if inv else "− Saldo ant.", 92, "center"),
-                 ("q", "Queda/falta", 98, "center"), ("f", "= Falta (L)", 82, "center"),
-                 ("ta", f"Tarros ({t} L)", 104, "center"), ("v", "Total $", 105, "center")]
+    COLOR_PLAN = {"ya": "rojo", "pronto": "rojo", "pedir": "amarillo", "margen": "amarillo", "alcanza": "verde"}
+
+    def _refrescar_plan(self, s, nn):
+        plan = self.m.plan_pedido(s, nn)
+        self._plan = plan
+        inv = plan["modo"] == "inventario"
+        t = fmt_tipo(plan["tarro"])
+        self.s_sw2.configure(text=f"2. QUÉ Y CUÁNDO PEDIR · {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])} · "
+                                  f"{plan['total']['tarros']} tarro(s) · {_pesos(plan['total']['valor'])}")
+        self.lbl_sw2.configure(text=(
+            ("Disponible = stock + (solicitado + en tránsito) × " + t + " L. " if inv else
+             "Sin inventario: disponible = saldo de la proyección anterior. ")
+            + f"Falta = consumo del plazo + margen {fmt_pct(plan['margen'])} − disponible. «Se acaba el» = día en que el "
+              f"consumo semana a semana supera lo disponible; «Pedir antes del» = ese día − {plan['dias']} días de "
+              "demora. Rojo = pedir ya o esta semana · amarillo = hay que pedir · verde = alcanza."))
+        cols = [("p", "N° parte", 66, "w"), ("n", "Lubricante", 170, "w"),
+                ("c", "Consumo del plazo (L)", 152, "center"),
+                ("d", "Stock + en camino (L)" if inv else "Saldo anterior (L)", 152, "center"),
+                ("f", "Falta (L)", 80, "center"), ("t", f"Tarros a pedir ({t} L)", 152, "center"),
+                ("v", "Total $", 110, "center"), ("a", "Se acaba el", 110, "center"),
+                ("q", "Pedir antes del", 120, "center")]
         filas, tags = [], []
-        for f in c["filas"]:
-            q = f["queda"]
-            filas.append([f["parte"], f["nombre"], f["consumo"], f["margen"], f["necesidad"]]
-                         + ([f["stock"], f["camino"]] if inv else [])
-                         + [f["disponible"], (f"Queda {fmt_num(q)}" if q >= 0 else f"Falta {fmt_num(-q)}"), f["falta"],
-                            f["tarros"], _pesos(f["valor"])])
-            tags.append("verde" if q >= 0 else "rojo")
-        tt = c["total"]
-        q = tt["queda"]
-        filas.append(["TOTAL", "", tt["consumo"], tt["margen"], tt["necesidad"]]
-                     + ([tt["stock"], tt["camino"]] if inv else [])
-                     + [tt["disponible"], (f"Queda {fmt_num(q)}" if q >= 0 else f"Falta {fmt_num(-q)}"), tt["falta"],
-                        tt["tarros"], _pesos(tt["valor"])])
-        self._reemplazar_tabla(self.sw5_marco, cols, filas, tags + ["total"])
-        self.lbl_sw5.configure(text=c["nota"])
+        for f in plan["filas"]:
+            agota, pedir = self.m.texto_cuando(f)
+            filas.append([f["parte"], f["nombre"], f["consumo"], f["disponible"], f["falta"], f["tarros"],
+                          _pesos(f["valor"]), agota, pedir])
+            tags.append(self.COLOR_PLAN.get(f["estado"], ""))
+        tt = plan["total"]
+        filas.append(["TOTAL", "", tt["consumo"], tt["disponible"], tt["falta"], tt["tarros"], _pesos(tt["valor"]),
+                      "", ""])
+        tv = self._reemplazar_tabla(self.sw2_marco, cols, filas, tags + ["total"])
+        tv.bind("<<TreeviewSelect>>", lambda _e, tv=tv: self._detalle_plan(tv))
+        self.lbl_sw2_det.configure(text="Haga clic en un aceite para ver el detalle del cálculo (consumo, margen, "
+                                        "stock, solicitado, en tránsito, lo que falta y cuándo pedir).")
+
+    def _detalle_plan(self, tv):
+        sel = tv.selection()
+        if not sel:
+            return
+        i = tv.index(sel[0])
+        if i >= len(self._plan["filas"]):
+            return
+        self.lbl_sw2_det.configure(text=self.m.detalle_pedido(self._plan["filas"][i], self._plan))
+
+    def _guardar_dias_pedido(self) -> bool:
+        v = parse_num(self.var_dias_ped.get())
+        if v is None or v < 0 or v > 365:
+            self.ui.aviso("«Días que demora un pedido» debe ser un número entre 0 y 365.")
+            return False
+        self.repo.set_config("dias_pedido", int(v))
+        return True
 
     def _calcular_semanas(self):
+        if not self._guardar_dias_pedido():
+            return
         if not self.acc.guardar_inventario({pt: tuple(v.get() for v in vs) for pt, vs in self.vars_inv.items()}):
             return
         if self.acc.definir_semanas(self.var_sini.get(), self.var_sn.get(), self.var_ant1.get(), self.var_ant2.get()):
@@ -1441,6 +1395,8 @@ class App(tk.Tk):
         self.refrescar()
 
     def _exportar_pedido(self):
+        if not self._guardar_dias_pedido():
+            return
         if not self.acc.guardar_inventario({pt: tuple(v.get() for v in vs) for pt, vs in self.vars_inv.items()}):
             return
         _, _, ini, n = self._periodo_actual()
@@ -1456,12 +1412,14 @@ class App(tk.Tk):
         except Exception as ex:
             self._error_export(ex)
             return
-        nn, s = r["nn"], r["sem"]
+        plan, s = r["plan"], r["sem"]
         self._tras_exportar(f"Pedido de aceites exportado:\n{ruta}\n\nPlazo {fmt_fecha(s['ini'])} al "
-                            f"{fmt_fecha(s['fin'])}: {nn['total_tarros']} tarros a pedir · "
-                            f"${fmt_num(nn['total_valor'])}.", ruta)
+                            f"{fmt_fecha(s['fin'])}: {plan['total']['tarros']} tarros a pedir · "
+                            f"${fmt_num(plan['total']['valor'])}.", ruta)
 
     def _exportar_semanas(self):
+        if not self._guardar_dias_pedido():
+            return
         _, _, ini, n = self._periodo_actual()
         if not ini:
             self.ui.aviso("Primero defina el plazo con «Calcular».")

@@ -327,149 +327,95 @@ def _f(s):
 
 
 # ================================================================ necesidad neta
-def escribir_necesidad_neta(ws, m: Motor, s: dict, nn: dict):
-    tarro = fmt_tipo(m.p["tarro"])
-    _titulo(ws, "A1", f"NECESIDAD NETA DE ACEITES · {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])} "
-                      f"({s['n']} {'semana' if s['n'] == 1 else 'semanas'})", 13)
-    if nn.get("modo") == "inventario":
-        _nota(ws, "A2", f"Plazo desde el {fmt_fecha(s['ini'])} · {s['n']} semana(s) · descontando el inventario "
-              "ingresado (stock en bodega, solicitado pendiente y en tránsito a faena).")
-        _nota(ws, "A3", f"Disponible = stock (L) + (solicitado + en tránsito) × {tarro} L. Necesidad con margen = consumo del "
-              f"plazo + margen {fmt_pct(m.p['margen'])}. Falta comprar = necesidad con margen − disponible (0 si alcanza). "
-              f"Tarros a pedir = falta comprar / {tarro} L, redondeado hacia arriba.")
-        hdr = ["N° parte", "Lubricante", "Consumo del plazo (L)", f"+ Margen {fmt_pct(m.p['margen'])} (L)",
-               "Necesidad del plazo con margen (L)", "Tarros sin descontar",
-               "Stock en bodega (L)", "Solicitado pendiente (tarros)", "En tránsito a faena (tarros)",
-               "Disponible (L)", "Falta comprar (L)", "Tarros a pedir", "Tarros ahorrados",
-               "Precio unitario (por tarro)", "Total $ (precio × tarros a pedir)"]
-        claves = ["parte", "nombre", "consumo_plazo", "margen", "necesidad", "tarros_brutos", "stock", "solicitado",
-                  "transito", "disponible", "neta", "tarros", "ahorro", "precio", "valor"]
-        _tabla_neta(ws, m, nn, hdr, claves)
-        return
-    if nn["hay"]:
-        _nota(ws, "A2", f"① Proyección anterior: {fmt_fecha(nn['ant_ini'])} al {fmt_fecha(nn['ant_fin'])}   ·   "
-              f"② Proyección actual desde el {fmt_fecha(s['ini'])}   ·   ③ {s['n']} semana(s)   ·   "
-              f"{nn['solape']} día(s) en común")
-        _nota(ws, "A3", f"Saldo disponible = tarros pedidos en la proyección anterior × {tarro} L − consumo entre el "
-              f"{fmt_fecha(nn['ant_ini'])} y el {fmt_fecha(nn['fin_cons'])} (PM ejecutadas + proyectadas + consumo diario).")
-        _nota(ws, "A4", f"Necesidad con margen = consumo del plazo + margen {fmt_pct(m.p['margen'])}. Falta comprar = "
-              f"necesidad con margen − saldo disponible (0 si alcanza). Tarros a pedir = falta comprar / {tarro} L, "
-              "redondeado hacia arriba. Así no se vuelve a pedir lo que ya cubría el pedido anterior.")
-    else:
-        _nota(ws, "A2", "Sin proyección anterior: lo que falta comprar es la necesidad del plazo con margen "
-              f"(consumo del plazo + margen {fmt_pct(m.p['margen'])}).")
-    hdr = ["N° parte", "Lubricante", "Consumo del plazo (L)", f"+ Margen {fmt_pct(m.p['margen'])} (L)",
-           "Necesidad del plazo con margen (L)", "Tarros sin descontar",
-           "Tarros pedidos en la proyección anterior", f"Litros pedidos (tarros × {tarro} L)",
-           "Consumo desde la proyección anterior (L)", "Saldo disponible (L)", "Falta comprar (L)",
-           "Tarros a pedir", "Tarros ahorrados", "Precio unitario (por tarro)", "Total $ (precio × tarros a pedir)"]
-    claves = ["parte", "nombre", "consumo_plazo", "margen", "necesidad", "tarros_brutos", "tarros_ant", "pedido_ant",
-              "consumo", "saldo", "neta", "tarros", "ahorro", "precio", "valor"]
-    _tabla_neta(ws, m, nn, hdr, claves)
+def plan_de(m: Motor, s: dict) -> dict:
+    per_cfg = m.repo.get_config("periodos", {})
+    nn = m.necesidad_neta(s, _f(per_cfg.get("ant_desde")), _f(per_cfg.get("ant_hasta")))
+    return m.plan_pedido(s, nn)
 
 
-def _tabla_neta(ws, m: Motor, nn: dict, hdr: list, claves: list):
-    r0 = 6
-    for j, h in enumerate(hdr):
-        ws.cell(r0, 1 + j, h)
-    for i, f in enumerate(nn["filas"]):
-        for j, k in enumerate(claves):
-            ws.cell(r0 + 1 + i, 1 + j, f[k])
-    r = r0 + 1 + len(nn["filas"])
-    nc = len(claves)
-    c_prec, c_val, c_tar = 1 + claves.index("precio"), 1 + claves.index("valor"), 1 + claves.index("tarros")
-    ws.cell(r, 1, "TOTAL")
-    for j in range(3, nc + 1):
-        if j != c_prec:
-            ws.cell(r, j, sum(ws.cell(k, j).value or 0 for k in range(r0 + 1, r)))
-    formato_tabla(ws, r0, 1, r, nc)
-    ws.row_dimensions[r0].height = 46
-    _formato_num(ws, r0 + 1, 3, r, c_prec - 1, FMT_N)
-    _formato_num(ws, r0 + 1, c_prec, r, nc, FMT_PESOS)
-    _destacar_tarros(ws, r0 + 1, r, c_tar)
-    _destacar_tarros(ws, r0 + 1, r, c_val)
-    _nota(ws, f"A{r + 2}", f"Sin descontar: {sum(f['tarros_brutos'] for f in nn['filas'])} tarros · "
-          f"${nn['total_bruto']:,.0f}".replace(",", ".") + f"   ·   Con descuento: {nn['total_tarros']} tarros · "
-          f"${nn['total_valor']:,.0f}".replace(",", ".") + f"   ·   Ahorro: {nn['total_ahorro']} tarro(s) · "
-          f"${nn['total_bruto'] - nn['total_valor']:,.0f}".replace(",", "."), color="000000")
-    _anchos(ws, {"A": 12, "B": 32, **{get_column_letter(c): 15 for c in range(3, c_prec)},
-                 get_column_letter(c_prec): 18, get_column_letter(c_val): 22})
-
-
-# ================================================================ pedido (inventario y necesidad neta)
-def escribir_calculo_pedido(ws, m: Motor, s: dict, nn: dict):
-    """Hoja «Cálculo del pedido»: consumo final del plazo → margen → necesidad → disponible → falta → tarros → $."""
-    c = m.calculo_pedido(s, nn)
-    inv = c["modo"] == "inventario"
-    t = fmt_tipo(c["tarro"])
-    _titulo(ws, "A1", f"CÁLCULO DEL PEDIDO · {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])}", 13)
-    ws["A2"] = c["nota"]
-    ws["A2"].font = Font(name="Arial", size=10, italic=True, color=GRIS)
-    ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
-    hdr = ["N° parte", "Lubricante", "Consumo final del plazo (L)", f"+ Margen {fmt_pct(c['margen'])} (L)",
-           "= Necesidad (L)"] + (["Stock hoy (L)", "En camino (L)"] if inv else []) + \
-          ["− Disponible (L)" if inv else "− Saldo anterior (L)", "Queda (+) / falta (−) sin margen (L)",
-           "= Falta (L)", f"Tarros a pedir ({t} L)", "Precio unitario", "Total $"]
+def escribir_plan_pedido(ws, m: Motor, s: dict, plan: dict, r0: int) -> int:
+    """Tabla del Resumen: consumos (por equipo y total) → margen → total con margen → stock / solicitado / en
+    tránsito (o saldo anterior) → disponible → falta → tarros a pedir → $ → cuándo pedir. Devuelve la última fila."""
+    tarro, eqs = fmt_tipo(plan["tarro"]), s["equipos"]
+    inv = plan["modo"] == "inventario"
+    hdr = (["N° parte", "Lubricante", *[f"Consumos {e} (L)" for e in eqs], "Consumos total (L)",
+            f"Margen {fmt_pct(plan['margen'])} (L)", "Total con margen (L)"]
+           + (["Stock bodega (L)", "Solicitado pendiente (tarros)", "En tránsito a faena (tarros)"] if inv
+              else ["Saldo de la proyección anterior (L)"])
+           + ["Disponible (L)", "Falta (L)", f"Tarros ({tarro} L) a pedir", "Precio unitario (referencial)",
+              "Total $ (precio × tarros)", "Se acaba el", f"Pedir antes del ({plan['dias']} días de demora)"])
     nc = len(hdr)
-    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=nc)
-    ws.row_dimensions[2].height = 58
     for j, h in enumerate(hdr, start=1):
-        ws.cell(4, j, h)
-    for i, f in enumerate(c["filas"], start=5):
-        vals = [f["parte"], f["nombre"], f["consumo"], f["margen"], f["necesidad"]] + \
-            ([f["stock"], f["camino"]] if inv else []) + \
-            [f["disponible"], f["queda"], f["falta"], f["tarros"], f["precio"], f["valor"]]
+        ws.cell(r0, j, h)
+    colores = {"ya": ("FADBD8", "A12A2A"), "pronto": ("FADBD8", "A12A2A"), "pedir": ("FFF1CC", "7A5200"),
+               "margen": ("FFF1CC", "7A5200"), "alcanza": ("DFF3E6", "1D6B3D")}
+    for i, f in enumerate(plan["filas"], start=r0 + 1):
+        agota, pedir = Motor.texto_cuando(f)
+        vals = ([f["parte"], f["nombre"], *f["por_eq"], f["consumo"], f["margen"], f["necesidad"]]
+                + ([f["stock"], f["solicitado"], f["transito"]] if inv else [f["disponible"]])
+                + [f["disponible"], f["falta"], f["tarros"], f["precio"], f["valor"], agota, pedir])
         for j, v in enumerate(vals, start=1):
             ws.cell(i, j, v)
-    fin = 5 + len(c["filas"])
-    tt = c["total"]
-    vals = ["TOTAL", "", tt["consumo"], tt["margen"], tt["necesidad"]] + ([tt["stock"], tt["camino"]] if inv else []) + \
-        [tt["disponible"], tt["queda"], tt["falta"], tt["tarros"], None, tt["valor"]]
-    for j, v in enumerate(vals, start=1):
-        ws.cell(fin, j, v)
-    formato_tabla(ws, 4, 1, fin, nc)
-    _formato_num(ws, 5, 3, fin, nc - 3, "#,##0")
-    _formato_num(ws, 5, nc - 1, fin, nc, '"$"#,##0')
-    cq = nc - 4                                    # columna «Queda / falta»
-    for r in range(5, fin + 1):
-        v = ws.cell(r, cq).value or 0
-        ws.cell(r, cq).fill = PatternFill("solid", fgColor="DFF3E6" if v >= 0 else "FADBD8")
-        ws.cell(r, cq).font = Font(name="Arial", size=10, bold=True, color="1D6B3D" if v >= 0 else "A12A2A")
-        ws.cell(r, cq).number_format = '+#,##0;-#,##0;0'
-    ws.row_dimensions[4].height = 34
-    anch = {"A": 11, "B": 30}
-    for j in range(3, nc + 1):
-        anch[get_column_letter(j)] = 15
-    _anchos(ws, anch)
-    ws.freeze_panes = "C5"
-    return c
+    r = r0 + 1 + len(plan["filas"])
+    c_prec = nc - 3
+    ws.cell(r, 1, "TOTAL")
+    for j in range(3, nc - 1):
+        if j != c_prec:
+            ws.cell(r, j, sum(ws.cell(k, j).value or 0 for k in range(r0 + 1, r)))
+    ws.cell(r + 1, 2, "N° de PM del plazo")
+    for j, v in enumerate(s["n_pm"]):
+        ws.cell(r + 1, 3 + j, v)
+    ws.cell(r + 1, 3 + len(eqs), s["n_pm_total"])
+    formato_tabla(ws, r0, 1, r + 1, nc, 2)
+    ws.row_dimensions[r0].height = 48
+    _formato_num(ws, r0 + 1, 3, r + 1, c_prec - 1, FMT_N)
+    _formato_num(ws, r0 + 1, c_prec, r, c_prec + 1, FMT_PESOS)
+    c_tar = c_prec - 1
+    _destacar_tarros(ws, r0 + 1, r, c_tar)
+    _destacar_tarros(ws, r0 + 1, r, c_prec + 1)
+    for i, f in enumerate(plan["filas"], start=r0 + 1):
+        bg, fg = colores.get(f["estado"], ("FFFFFF", "000000"))
+        for c in (nc - 1, nc):
+            ws.cell(i, c).fill = PatternFill("solid", fgColor=bg)
+            ws.cell(i, c).font = Font(name="Arial", size=10, bold=True, color=fg)
+            ws.cell(i, c).alignment = Alignment(horizontal="center", vertical="center")
+    ws.cell(r + 3, 1, f"Cómo se lee: Total con margen = consumos del plazo + margen {fmt_pct(plan['margen'])}. "
+            + ("Disponible = stock + (solicitado + en tránsito) × " + tarro + " L. " if inv else
+               "Disponible = saldo de lo pedido en la proyección anterior. ")
+            + f"Falta = total con margen − disponible (0 si alcanza). Tarros a pedir = falta ÷ {tarro} L, redondeado "
+            "hacia arriba; Total $ = precio unitario (referencial) × tarros a pedir. «Se acaba el» = día en que el "
+            "consumo acumulado semana a semana supera lo disponible; «Pedir antes del» = ese día menos los días de "
+            "demora de un pedido.").font = Font(name="Arial", size=10, italic=True, color=GRIS)
+    _anchos(ws, {"A": 12, "B": 32, **{get_column_letter(c): 14 for c in range(3, nc + 1)},
+                 get_column_letter(c_prec): 16, get_column_letter(c_prec + 1): 18, get_column_letter(nc): 20})
+    return r + 1
 
 
 def exportar_pedido(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str) -> dict:
-    """Excel de una hoja con el inventario ingresado y lo que hay que pedir (tarros, precio y total $)."""
+    """Excel de una hoja: qué y cuándo pedir (consumos, inventario, falta, tarros a pedir, $ y fechas)."""
     s = m.semanas(ini, n)
-    per_cfg = m.repo.get_config("periodos", {})
-    nn = m.necesidad_neta(s, _f(per_cfg.get("ant_desde")), _f(per_cfg.get("ant_hasta")))
+    plan = plan_de(m, s)
     wb, ws = _libro()
     ws.title = "Pedido"
-    escribir_necesidad_neta(ws, m, s, nn)
     _titulo(ws, "A1", f"PEDIDO DE ACEITES · {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])} "
                       f"({s['n']} {'semana' if s['n'] == 1 else 'semanas'})", 13)
-    _nota(ws, "A5", f"Emitido el {dt.datetime.now():%d-%m-%Y %H:%M} por {usuario}  ·  Tarros a pedir: "
-          f"{nn['total_tarros']}  ·  Total: ${nn['total_valor']:,.0f}".replace(",", "."))
-    ws.freeze_panes = "C7"
-    escribir_calculo_pedido(_hoja(wb, "Cálculo del pedido"), m, s, nn)
+    _nota(ws, "A2", ("Descontando el inventario ingresado (stock en bodega, solicitado pendiente y en tránsito a faena)."
+                     if plan["modo"] == "inventario" else
+                     "Sin inventario ingresado: se descuenta el saldo de la proyección anterior (si la hay)."))
+    _nota(ws, "A3", f"Emitido el {dt.datetime.now():%d-%m-%Y %H:%M} por {usuario}  ·  Tarros a pedir: "
+          f"{plan['total']['tarros']}  ·  Total: ${plan['total']['valor']:,.0f}".replace(",", "."))
+    escribir_plan_pedido(ws, m, s, plan, 5)
+    ws.freeze_panes = "C6"
     wb.save(ruta)
-    return dict(sem=s, nn=nn)
+    return dict(sem=s, plan=plan)
 
 
 # ================================================================ aceites por semanas
 def exportar_semanas(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str, origen: str) -> dict:
     s = m.semanas(ini, n)
     d1, d2, n = s["ini"], s["fin"], s["n"]
-    tarro, margen = float(m.p["tarro"]), float(m.p["margen"])
     eqs, partes = s["equipos"], s["partes"]
-    nE, nL = len(eqs), len(partes)
+    nE = len(eqs)
     wb, ws1 = _libro()
     ws1.title = "Resumen"
     ws2 = _hoja(wb, "Semana a semana")
@@ -481,41 +427,8 @@ def exportar_semanas(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str, or
               + (". " + ", ".join(f"{pt} {m.nombre_parte(pt).replace(' (consumo diario)', '')}" for pt in diarias)
                  + " suma su consumo diario por cada día del plazo." if diarias else "."),
               m, usuario, origen, extra=f"Plazo: {fmt_fecha(d1)} al {fmt_fecha(d2)} ({sem_txt}, {7 * n} días)")
-    hdr = ["N° parte", "Lubricante", *eqs, "Total plazo (L)", f"Margen {fmt_pct(margen)} (L)", "Total con margen (L)",
-           f"Tarros ({fmt_tipo(tarro)} L)", "Litros sobrantes", "Precio unitario (por tarro)",
-           "Total $ (precio × tarros)"]
-    for j, h in enumerate(hdr):
-        ws1.cell(7, 1 + j, h)
-    for i, f in enumerate(s["filas"]):
-        r = 8 + i
-        vals = [f["parte"], f["nombre"], *f["por_eq"], f["total"], f["margen"], f["con_margen"], f["tarros"],
-                f["sobrante"], f["precio"], f["valor"]]
-        for j, v in enumerate(vals):
-            ws1.cell(r, 1 + j, v)
-    r = 8 + nL
-    nc = len(hdr)
-    ws1.cell(r, 1, "TOTAL")
-    for j in range(3, nc + 1):
-        if j != nc - 1:
-            ws1.cell(r, j, sum(ws1.cell(k, j).value or 0 for k in range(8, r)))
-    ws1.cell(r + 1, 2, "N° de PM proyectadas")
-    for j, v in enumerate(s["n_pm"]):
-        ws1.cell(r + 1, 3 + j, v)
-    ws1.cell(r + 1, 3 + nE, s["n_pm_total"])
-    formato_tabla(ws1, 7, 1, r + 1, nc, 2)
-    _formato_num(ws1, 8, 3, r + 1, nc - 2, FMT_N)
-    _formato_num(ws1, 8, nc - 1, r, nc, FMT_PESOS)
-    _destacar_tarros(ws1, 8, r, nc - 3)
-    _destacar_tarros(ws1, 8, r, nc)
-    _anchos(ws1, {"A": 12, "B": 32, **{get_column_letter(c): 14 for c in range(3, nc + 1)},
-                  get_column_letter(nc - 1): 18, get_column_letter(nc): 20})
-
-    # ---- Necesidad neta (descontando la proyección anterior)
-    per_cfg = m.repo.get_config("periodos", {})
-    a1, a2 = _f(per_cfg.get("ant_desde")), _f(per_cfg.get("ant_hasta"))
-    nn = m.necesidad_neta(s, a1, a2)
-    escribir_necesidad_neta(wb.create_sheet("Necesidad neta", 1), m, s, nn)
-    escribir_calculo_pedido(wb.create_sheet("Cálculo del pedido", 2), m, s, nn)
+    escribir_plan_pedido(ws1, m, s, plan_de(m, s), 7)
+    ws1.freeze_panes = "C8"
 
     # ---- Semana a semana
     _titulo(ws2, "A1", f"SEMANA A SEMANA (litros sin margen) · {fmt_fecha(d1)} al {fmt_fecha(d2)}", 13)
