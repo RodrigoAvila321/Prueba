@@ -184,11 +184,21 @@ def test_exportar_pedido(tmp_path):
     m = Motor(r, hoy=dt.date(2026, 1, 15))
     exportar_pedido(m, dt.date(2026, 1, 15), 1, str(tmp_path / "p.xlsx"), "u")
     wb = openpyxl.load_workbook(tmp_path / "p.xlsx")
-    assert wb.sheetnames == ["Pedido"]
+    assert wb.sheetnames == ["Pedido", "Cálculo del pedido"]
     ws = wb["Pedido"]
     fila = [c.value for c in ws[7] if c.value is not None]
     assert "P9" in [c.value for row in ws.iter_rows(min_row=7) for c in row]
     assert str(ws["A1"].value).startswith("PEDIDO DE ACEITES") and fila
+    # explicación del pedido: consumo final 7 días × 20 L = 140 L; stock 100 L
+    s = m.semanas(dt.date(2026, 1, 15), 1)
+    c = m.calculo_pedido(s, m.necesidad_neta(s, None, None))
+    p9 = next(f for f in c["filas"] if f["parte"] == "P9")
+    mg = float(m.p["margen"])
+    assert c["modo"] == "inventario" and p9["consumo"] == 140 and p9["stock"] == 100 and p9["queda"] == -40
+    assert abs(p9["necesidad"] - 140 * (1 + mg)) < 1e-6 and abs(p9["falta"] - (140 * (1 + mg) - 100)) < 1e-6
+    assert "consumo final" in c["nota"]
+    wc = wb["Cálculo del pedido"]
+    assert wc["C4"].value == "Consumo final del plazo (L)" and "P9" in [x.value for x in wc["A"]]
 
 
 def test_pantalla_de_carga(tmp_path):

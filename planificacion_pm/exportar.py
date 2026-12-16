@@ -389,6 +389,54 @@ def _tabla_neta(ws, m: Motor, nn: dict, hdr: list, claves: list):
 
 
 # ================================================================ pedido (inventario y necesidad neta)
+def escribir_calculo_pedido(ws, m: Motor, s: dict, nn: dict):
+    """Hoja «Cálculo del pedido»: consumo final del plazo → margen → necesidad → disponible → falta → tarros → $."""
+    c = m.calculo_pedido(s, nn)
+    inv = c["modo"] == "inventario"
+    t = fmt_tipo(c["tarro"])
+    _titulo(ws, "A1", f"CÁLCULO DEL PEDIDO · {fmt_fecha(s['ini'])} al {fmt_fecha(s['fin'])}", 13)
+    ws["A2"] = c["nota"]
+    ws["A2"].font = Font(name="Arial", size=10, italic=True, color=GRIS)
+    ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
+    hdr = ["N° parte", "Lubricante", "Consumo final del plazo (L)", f"+ Margen {fmt_pct(c['margen'])} (L)",
+           "= Necesidad (L)"] + (["Stock hoy (L)", "En camino (L)"] if inv else []) + \
+          ["− Disponible (L)" if inv else "− Saldo anterior (L)", "Queda (+) / falta (−) sin margen (L)",
+           "= Falta (L)", f"Tarros a pedir ({t} L)", "Precio unitario", "Total $"]
+    nc = len(hdr)
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=nc)
+    ws.row_dimensions[2].height = 58
+    for j, h in enumerate(hdr, start=1):
+        ws.cell(4, j, h)
+    for i, f in enumerate(c["filas"], start=5):
+        vals = [f["parte"], f["nombre"], f["consumo"], f["margen"], f["necesidad"]] + \
+            ([f["stock"], f["camino"]] if inv else []) + \
+            [f["disponible"], f["queda"], f["falta"], f["tarros"], f["precio"], f["valor"]]
+        for j, v in enumerate(vals, start=1):
+            ws.cell(i, j, v)
+    fin = 5 + len(c["filas"])
+    tt = c["total"]
+    vals = ["TOTAL", "", tt["consumo"], tt["margen"], tt["necesidad"]] + ([tt["stock"], tt["camino"]] if inv else []) + \
+        [tt["disponible"], tt["queda"], tt["falta"], tt["tarros"], None, tt["valor"]]
+    for j, v in enumerate(vals, start=1):
+        ws.cell(fin, j, v)
+    formato_tabla(ws, 4, 1, fin, nc)
+    _formato_num(ws, 5, 3, fin, nc - 3, "#,##0")
+    _formato_num(ws, 5, nc - 1, fin, nc, '"$"#,##0')
+    cq = nc - 4                                    # columna «Queda / falta»
+    for r in range(5, fin + 1):
+        v = ws.cell(r, cq).value or 0
+        ws.cell(r, cq).fill = PatternFill("solid", fgColor="DFF3E6" if v >= 0 else "FADBD8")
+        ws.cell(r, cq).font = Font(name="Arial", size=10, bold=True, color="1D6B3D" if v >= 0 else "A12A2A")
+        ws.cell(r, cq).number_format = '+#,##0;-#,##0;0'
+    ws.row_dimensions[4].height = 34
+    anch = {"A": 11, "B": 30}
+    for j in range(3, nc + 1):
+        anch[get_column_letter(j)] = 15
+    _anchos(ws, anch)
+    ws.freeze_panes = "C5"
+    return c
+
+
 def exportar_pedido(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str) -> dict:
     """Excel de una hoja con el inventario ingresado y lo que hay que pedir (tarros, precio y total $)."""
     s = m.semanas(ini, n)
@@ -402,6 +450,7 @@ def exportar_pedido(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str) -> 
     _nota(ws, "A5", f"Emitido el {dt.datetime.now():%d-%m-%Y %H:%M} por {usuario}  ·  Tarros a pedir: "
           f"{nn['total_tarros']}  ·  Total: ${nn['total_valor']:,.0f}".replace(",", "."))
     ws.freeze_panes = "C7"
+    escribir_calculo_pedido(_hoja(wb, "Cálculo del pedido"), m, s, nn)
     wb.save(ruta)
     return dict(sem=s, nn=nn)
 
@@ -458,6 +507,7 @@ def exportar_semanas(m: Motor, ini: dt.date, n: int, ruta: str, usuario: str, or
     a1, a2 = _f(per_cfg.get("ant_desde")), _f(per_cfg.get("ant_hasta"))
     nn = m.necesidad_neta(s, a1, a2)
     escribir_necesidad_neta(wb.create_sheet("Necesidad neta", 1), m, s, nn)
+    escribir_calculo_pedido(wb.create_sheet("Cálculo del pedido", 2), m, s, nn)
 
     # ---- Semana a semana
     _titulo(ws2, "A1", f"SEMANA A SEMANA (litros sin margen) · {fmt_fecha(d1)} al {fmt_fecha(d2)}", 13)

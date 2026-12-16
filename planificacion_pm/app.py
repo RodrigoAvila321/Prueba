@@ -1286,6 +1286,12 @@ class App(tk.Tk):
         self.lbl_sw4.pack(anchor="w", pady=(0, 6))
         self.sw4_marco = ttk.Frame(self.s_sw4)
         self.sw4_marco.pack(fill="x")
+        self.s_sw5 = self._seccion(p, "5. CONSUMO DEL PLAZO Y CÁLCULO DEL PEDIDO · por qué se pide esto", "litros")
+        self.s_sw5.pack(fill="x", pady=6, padx=6)
+        self.sw5_marco = ttk.Frame(self.s_sw5)
+        self.sw5_marco.pack(fill="x")
+        self.lbl_sw5 = ttk.Label(self.s_sw5, text="", style="Nota.TLabel", wraplength=1080, justify="left")
+        self.lbl_sw5.pack(anchor="w", pady=(8, 0))
 
     def _refrescar_semanas(self):
         _, _, ini, n = self._periodo_actual()
@@ -1335,6 +1341,7 @@ class App(tk.Tk):
         self.lbl_inv.configure(text="Inventario en uso para calcular lo que hay que pedir." if activo else
                                "Sin inventario: se usa la proyección anterior (si la hay).")
         nn = self.m.necesidad_neta(s, a1, a2)
+        self._refrescar_calculo_pedido(s, nn)
         tarro = fmt_tipo(self.m.p["tarro"])
         if nn.get("modo") == "inventario":
             self.lbl_sw4.configure(text=f"Descontando inventario: disponible = stock (L) + (solicitado + en tránsito) × "
@@ -1382,6 +1389,37 @@ class App(tk.Tk):
                       sum(f["consumo"] for f in nn["filas"]), sum(f["saldo"] for f in nn["filas"]),
                       sum(f["neta"] for f in nn["filas"]), nn["total_tarros"], "", _pesos(nn["total_valor"])])
         self._reemplazar_tabla(self.sw4_marco, cols, filas, tags + ["total"])
+
+    def _refrescar_calculo_pedido(self, s, nn):
+        c = self.m.calculo_pedido(s, nn)
+        inv = c["modo"] == "inventario"
+        t = fmt_tipo(c["tarro"])
+        self.s_sw5.configure(text=f"5. CONSUMO DEL PLAZO Y CÁLCULO DEL PEDIDO · {fmt_fecha(s['ini'])} al "
+                                  f"{fmt_fecha(s['fin'])} · por qué se pide esto")
+        cols = [("p", "N° parte", 62, "w"), ("n", "Lubricante", 118, "w"),
+                ("c", "Consumo plazo (L)", 128, "center"), ("m", f"+ Margen {fmt_pct(c['margen'])}", 102, "center"),
+                ("ne", "= Necesidad", 88, "center")]
+        if inv:
+            cols += [("st", "Stock hoy", 78, "center"), ("ca", "En camino", 78, "center")]
+        cols += [("di", "− Disponible" if inv else "− Saldo ant.", 92, "center"),
+                 ("q", "Queda/falta", 98, "center"), ("f", "= Falta (L)", 82, "center"),
+                 ("ta", f"Tarros ({t} L)", 104, "center"), ("v", "Total $", 105, "center")]
+        filas, tags = [], []
+        for f in c["filas"]:
+            q = f["queda"]
+            filas.append([f["parte"], f["nombre"], f["consumo"], f["margen"], f["necesidad"]]
+                         + ([f["stock"], f["camino"]] if inv else [])
+                         + [f["disponible"], (f"Queda {fmt_num(q)}" if q >= 0 else f"Falta {fmt_num(-q)}"), f["falta"],
+                            f["tarros"], _pesos(f["valor"])])
+            tags.append("verde" if q >= 0 else "rojo")
+        tt = c["total"]
+        q = tt["queda"]
+        filas.append(["TOTAL", "", tt["consumo"], tt["margen"], tt["necesidad"]]
+                     + ([tt["stock"], tt["camino"]] if inv else [])
+                     + [tt["disponible"], (f"Queda {fmt_num(q)}" if q >= 0 else f"Falta {fmt_num(-q)}"), tt["falta"],
+                        tt["tarros"], _pesos(tt["valor"])])
+        self._reemplazar_tabla(self.sw5_marco, cols, filas, tags + ["total"])
+        self.lbl_sw5.configure(text=c["nota"])
 
     def _calcular_semanas(self):
         if not self.acc.guardar_inventario({pt: tuple(v.get() for v in vs) for pt, vs in self.vars_inv.items()}):
