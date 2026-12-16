@@ -334,14 +334,16 @@ def escribir_necesidad_neta(ws, m: Motor, s: dict, nn: dict):
     if nn.get("modo") == "inventario":
         _nota(ws, "A2", f"Plazo desde el {fmt_fecha(s['ini'])} · {s['n']} semana(s) · descontando el inventario "
               "ingresado (stock en bodega, solicitado pendiente y en tránsito a faena).")
-        _nota(ws, "A3", f"Disponible = stock (L) + (solicitado + en tránsito) × {tarro} L. Necesidad neta = necesidad del "
-              f"plazo con margen − disponible. Tarros a pedir = necesidad neta / {tarro} L, redondeado hacia arriba.")
-        hdr = ["N° parte", "Lubricante", "Necesidad del plazo con margen (L)", "Tarros sin descontar",
+        _nota(ws, "A3", f"Disponible = stock (L) + (solicitado + en tránsito) × {tarro} L. Necesidad con margen = consumo del "
+              f"plazo + margen {fmt_pct(m.p['margen'])}. Falta comprar = necesidad con margen − disponible (0 si alcanza). "
+              f"Tarros a pedir = falta comprar / {tarro} L, redondeado hacia arriba.")
+        hdr = ["N° parte", "Lubricante", "Consumo del plazo (L)", f"+ Margen {fmt_pct(m.p['margen'])} (L)",
+               "Necesidad del plazo con margen (L)", "Tarros sin descontar",
                "Stock en bodega (L)", "Solicitado pendiente (tarros)", "En tránsito a faena (tarros)",
-               "Disponible (L)", "Necesidad neta (L)", "Tarros a pedir", "Tarros ahorrados",
+               "Disponible (L)", "Falta comprar (L)", "Tarros a pedir", "Tarros ahorrados",
                "Precio unitario (por tarro)", "Total $ (precio × tarros a pedir)"]
-        claves = ["parte", "nombre", "necesidad", "tarros_brutos", "stock", "solicitado", "transito", "disponible",
-                  "neta", "tarros", "ahorro", "precio", "valor"]
+        claves = ["parte", "nombre", "consumo_plazo", "margen", "necesidad", "tarros_brutos", "stock", "solicitado",
+                  "transito", "disponible", "neta", "tarros", "ahorro", "precio", "valor"]
         _tabla_neta(ws, m, nn, hdr, claves)
         return
     if nn["hay"]:
@@ -350,16 +352,19 @@ def escribir_necesidad_neta(ws, m: Motor, s: dict, nn: dict):
               f"{nn['solape']} día(s) en común")
         _nota(ws, "A3", f"Saldo disponible = tarros pedidos en la proyección anterior × {tarro} L − consumo entre el "
               f"{fmt_fecha(nn['ant_ini'])} y el {fmt_fecha(nn['fin_cons'])} (PM ejecutadas + proyectadas + consumo diario).")
-        _nota(ws, "A4", f"Necesidad neta = necesidad del plazo con margen − saldo disponible. Tarros a pedir = necesidad "
-              f"neta / {tarro} L, redondeado hacia arriba. Así no se vuelve a pedir lo que ya cubría el pedido anterior.")
+        _nota(ws, "A4", f"Necesidad con margen = consumo del plazo + margen {fmt_pct(m.p['margen'])}. Falta comprar = "
+              f"necesidad con margen − saldo disponible (0 si alcanza). Tarros a pedir = falta comprar / {tarro} L, "
+              "redondeado hacia arriba. Así no se vuelve a pedir lo que ya cubría el pedido anterior.")
     else:
-        _nota(ws, "A2", "Sin proyección anterior: la necesidad neta es igual a la necesidad del plazo.")
-    hdr = ["N° parte", "Lubricante", "Necesidad del plazo con margen (L)", "Tarros sin descontar",
+        _nota(ws, "A2", "Sin proyección anterior: lo que falta comprar es la necesidad del plazo con margen "
+              f"(consumo del plazo + margen {fmt_pct(m.p['margen'])}).")
+    hdr = ["N° parte", "Lubricante", "Consumo del plazo (L)", f"+ Margen {fmt_pct(m.p['margen'])} (L)",
+           "Necesidad del plazo con margen (L)", "Tarros sin descontar",
            "Tarros pedidos en la proyección anterior", f"Litros pedidos (tarros × {tarro} L)",
-           "Consumo desde la proyección anterior (L)", "Saldo disponible (L)", "Necesidad neta (L)",
+           "Consumo desde la proyección anterior (L)", "Saldo disponible (L)", "Falta comprar (L)",
            "Tarros a pedir", "Tarros ahorrados", "Precio unitario (por tarro)", "Total $ (precio × tarros a pedir)"]
-    claves = ["parte", "nombre", "necesidad", "tarros_brutos", "tarros_ant", "pedido_ant", "consumo", "saldo", "neta",
-              "tarros", "ahorro", "precio", "valor"]
+    claves = ["parte", "nombre", "consumo_plazo", "margen", "necesidad", "tarros_brutos", "tarros_ant", "pedido_ant",
+              "consumo", "saldo", "neta", "tarros", "ahorro", "precio", "valor"]
     _tabla_neta(ws, m, nn, hdr, claves)
 
 
@@ -371,21 +376,24 @@ def _tabla_neta(ws, m: Motor, nn: dict, hdr: list, claves: list):
         for j, k in enumerate(claves):
             ws.cell(r0 + 1 + i, 1 + j, f[k])
     r = r0 + 1 + len(nn["filas"])
+    nc = len(claves)
+    c_prec, c_val, c_tar = 1 + claves.index("precio"), 1 + claves.index("valor"), 1 + claves.index("tarros")
     ws.cell(r, 1, "TOTAL")
-    for j in range(3, 14):
-        if j != 12:
+    for j in range(3, nc + 1):
+        if j != c_prec:
             ws.cell(r, j, sum(ws.cell(k, j).value or 0 for k in range(r0 + 1, r)))
-    formato_tabla(ws, r0, 1, r, 13)
+    formato_tabla(ws, r0, 1, r, nc)
     ws.row_dimensions[r0].height = 46
-    _formato_num(ws, r0 + 1, 3, r, 11, FMT_N)
-    _formato_num(ws, r0 + 1, 12, r, 13, FMT_PESOS)
-    _destacar_tarros(ws, r0 + 1, r, 10)
-    _destacar_tarros(ws, r0 + 1, r, 13)
+    _formato_num(ws, r0 + 1, 3, r, c_prec - 1, FMT_N)
+    _formato_num(ws, r0 + 1, c_prec, r, nc, FMT_PESOS)
+    _destacar_tarros(ws, r0 + 1, r, c_tar)
+    _destacar_tarros(ws, r0 + 1, r, c_val)
     _nota(ws, f"A{r + 2}", f"Sin descontar: {sum(f['tarros_brutos'] for f in nn['filas'])} tarros · "
           f"${nn['total_bruto']:,.0f}".replace(",", ".") + f"   ·   Con descuento: {nn['total_tarros']} tarros · "
           f"${nn['total_valor']:,.0f}".replace(",", ".") + f"   ·   Ahorro: {nn['total_ahorro']} tarro(s) · "
           f"${nn['total_bruto'] - nn['total_valor']:,.0f}".replace(",", "."), color="000000")
-    _anchos(ws, {"A": 12, "B": 32, **{get_column_letter(c): 15 for c in range(3, 12)}, "L": 18, "M": 22})
+    _anchos(ws, {"A": 12, "B": 32, **{get_column_letter(c): 15 for c in range(3, c_prec)},
+                 get_column_letter(c_prec): 18, get_column_letter(c_val): 22})
 
 
 # ================================================================ pedido (inventario y necesidad neta)

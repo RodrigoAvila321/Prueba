@@ -197,6 +197,10 @@ def test_exportar_pedido(tmp_path):
     assert c["modo"] == "inventario" and p9["consumo"] == 140 and p9["stock"] == 100 and p9["queda"] == -40
     assert abs(p9["necesidad"] - 140 * (1 + mg)) < 1e-6 and abs(p9["falta"] - (140 * (1 + mg) - 100)) < 1e-6
     assert "consumo final" in c["nota"]
+    hdr = [c.value for c in ws[6]]
+    assert hdr[2] == "Consumo del plazo (L)" and "Falta comprar (L)" in hdr and "Necesidad neta (L)" not in hdr
+    fila_p9 = next(r for r in ws.iter_rows(min_row=7, values_only=True) if r[0] == "P9")
+    assert fila_p9[2] == 140 and abs(fila_p9[2] + fila_p9[3] - fila_p9[4]) < 1e-6   # consumo + margen = necesidad
     wc = wb["Cálculo del pedido"]
     assert wc["C4"].value == "Consumo final del plazo (L)" and "P9" in [x.value for x in wc["A"]]
 

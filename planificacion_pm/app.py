@@ -1345,46 +1345,52 @@ class App(tk.Tk):
         tarro = fmt_tipo(self.m.p["tarro"])
         if nn.get("modo") == "inventario":
             self.lbl_sw4.configure(text=f"Descontando inventario: disponible = stock (L) + (solicitado + en tránsito) × "
-                                        f"{tarro} L. Tarros a pedir = (necesidad con margen − disponible) / {tarro} L, "
+                                        f"{tarro} L. Necesidad = consumo del plazo + margen. Falta comprar = necesidad "
+                                        f"− disponible (0 si alcanza). Tarros a pedir = falta comprar / {tarro} L, "
                                         f"redondeado hacia arriba. Se ahorran {nn['total_ahorro']} tarro(s) respecto "
                                         "del cálculo sin descontar.")
-            cols = [("p", "N° parte", 66, "w"), ("n", "Lubricante", 190, "w"),
+            cols = [("p", "N° parte", 66, "w"), ("n", "Lubricante", 170, "w"),
+                    ("cp", "Consumo plazo (L)", 118, "center"), ("mg", f"+ Margen {fmt_pct(self.m.p['margen'])}", 98,
+                                                                       "center"),
                     ("ne", "Necesidad (L)", 92, "center"), ("tb", "Tarros brutos", 90, "center"),
                     ("st", "Stock (L)", 72, "center"), ("so", "Solicitado (tarros)", 115, "center"),
                     ("tr", "En tránsito (tarros)", 118, "center"), ("di", "Disponible (L)", 95, "center"),
-                    ("nn", "Neta (L)", 75, "center"), ("tp", "Tarros a pedir", 98, "center"),
+                    ("nn", "Falta comprar (L)", 115, "center"), ("tp", "Tarros a pedir", 98, "center"),
                     ("pu", "Precio unitario", 100, "center"), ("vt", "Total $", 110, "center")]
             filas, tags = [], []
             for f in nn["filas"]:
-                filas.append([f["parte"], f["nombre"], f["necesidad"], f["tarros_brutos"], f["stock"], f["solicitado"],
+                filas.append([f["parte"], f["nombre"], f["consumo_plazo"], f["margen"], f["necesidad"], f["tarros_brutos"], f["stock"], f["solicitado"],
                               f["transito"], f["disponible"], f["neta"], f["tarros"], _pesos(f["precio"]),
                               _pesos(f["valor"])])
                 tags.append("verde" if f["ahorro"] > 0 else "")
-            tot = ["TOTAL", ""] + [sum(r[i] for r in filas) for i in range(2, 10)] + ["", _pesos(nn["total_valor"])]
+            tot = ["TOTAL", ""] + [sum(r[i] for r in filas) for i in range(2, 12)] + ["", _pesos(nn["total_valor"])]
             self._reemplazar_tabla(self.sw4_marco, cols, filas + [tot], tags + ["total"])
             return
         if nn["hay"]:
             txt = (f"Proyección anterior {fmt_fecha(a1)} al {fmt_fecha(a2)} · proyección actual {fmt_fecha(s['ini'])} al "
                    f"{fmt_fecha(s['fin'])} ({nn['solape']} día(s) en común). Saldo = tarros pedidos antes × {tarro} L − "
-                   f"consumo entre el {fmt_fecha(a1)} y el {fmt_fecha(nn['fin_cons'])}. Tarros a pedir = (necesidad con "
-                   f"margen − saldo) / {tarro} L. Se ahorran {nn['total_ahorro']} tarro(s) respecto del cálculo sin "
+                   f"consumo entre el {fmt_fecha(a1)} y el {fmt_fecha(nn['fin_cons'])}. Falta comprar = (consumo del "
+                   f"plazo + margen) − saldo; tarros a pedir = falta comprar / {tarro} L. Se ahorran {nn['total_ahorro']} tarro(s) respecto del cálculo sin "
                    "descontar.")
         else:
-            txt = ("Sin proyección anterior: la necesidad neta es igual a la del plazo. Escriba las fechas en "
-                   "«① Proyección anterior» y presione «Calcular» para descontar lo ya pedido.")
+            txt = ("Sin proyección anterior: lo que falta comprar es la necesidad del plazo (consumo + margen). "
+                   "Escriba las fechas en «① Proyección anterior» y presione «Calcular» para descontar lo ya pedido.")
         self.lbl_sw4.configure(text=txt)
-        cols = [("p", "N° parte", 68, "w"), ("n", "Lubricante", 205, "w"),
+        cols = [("p", "N° parte", 68, "w"), ("n", "Lubricante", 180, "w"),
+                ("cp", "Consumo plazo (L)", 118, "center"), ("mg", f"+ Margen {fmt_pct(self.m.p['margen'])}", 98, "center"),
                 ("ne", "Necesidad (L)", 95, "center"), ("tb", "Tarros brutos", 92, "center"),
                 ("ta", "Tarros pedidos antes", 130, "center"), ("co", "Consumo desde entonces (L)", 170, "center"),
-                ("sa", "Saldo (L)", 80, "center"), ("nn", "Neta (L)", 75, "center"),
+                ("sa", "Saldo (L)", 80, "center"), ("nn", "Falta comprar (L)", 115, "center"),
                 ("tp", "Tarros a pedir", 98, "center"), ("pu", "Precio unitario", 100, "center"),
                 ("vt", "Total $", 110, "center")]
         filas, tags = [], []
         for f in nn["filas"]:
-            filas.append([f["parte"], f["nombre"], f["necesidad"], f["tarros_brutos"], f["tarros_ant"], f["consumo"],
+            filas.append([f["parte"], f["nombre"], f["consumo_plazo"], f["margen"], f["necesidad"], f["tarros_brutos"],
+                          f["tarros_ant"], f["consumo"],
                           f["saldo"], f["neta"], f["tarros"], _pesos(f["precio"]), _pesos(f["valor"])])
             tags.append("verde" if f["ahorro"] > 0 else "")
-        filas.append(["TOTAL", "", sum(f["necesidad"] for f in nn["filas"]),
+        filas.append(["TOTAL", "", sum(f["consumo_plazo"] for f in nn["filas"]), sum(f["margen"] for f in nn["filas"]),
+                      sum(f["necesidad"] for f in nn["filas"]),
                       sum(f["tarros_brutos"] for f in nn["filas"]), sum(f["tarros_ant"] for f in nn["filas"]),
                       sum(f["consumo"] for f in nn["filas"]), sum(f["saldo"] for f in nn["filas"]),
                       sum(f["neta"] for f in nn["filas"]), nn["total_tarros"], "", _pesos(nn["total_valor"])])

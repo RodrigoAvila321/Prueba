@@ -607,7 +607,7 @@ class Motor:
             neta = max(0.0, f["con_margen"] - disp)
             tarros = redondear_arriba(neta / tarro) if tarro else 0
             filas.append(dict(parte=pt, nombre=f["nombre"], necesidad=f["con_margen"], tarros_brutos=f["tarros"],
-                              stock=stock, solicitado=sol, transito=tra, disponible=disp, saldo=disp, neta=neta,
+                              consumo_plazo=f["total"], margen=f["margen"], stock=stock, solicitado=sol, transito=tra, disponible=disp, saldo=disp, neta=neta,
                               tarros=tarros, ahorro=f["tarros"] - tarros, precio=self.precio(pt),
                               valor=tarros * self.precio(pt), valor_bruto=f["valor"],
                               tarros_ant=0, pedido_ant=0.0, consumo=0.0))
@@ -639,7 +639,7 @@ class Motor:
             neta = max(0.0, f["con_margen"] - saldo)
             tarros = redondear_arriba(neta / tarro) if tarro else 0
             filas.append(dict(parte=pt, nombre=f["nombre"], necesidad=f["con_margen"], tarros_brutos=f["tarros"],
-                              tarros_ant=tar_ant, pedido_ant=pedido, consumo=consumo, saldo=saldo, neta=neta,
+                              consumo_plazo=f["total"], margen=f["margen"], tarros_ant=tar_ant, pedido_ant=pedido, consumo=consumo, saldo=saldo, neta=neta,
                               tarros=tarros, ahorro=f["tarros"] - tarros, precio=self.precio(pt),
                               valor=tarros * self.precio(pt), valor_bruto=f["valor"]))
         solape = 0
