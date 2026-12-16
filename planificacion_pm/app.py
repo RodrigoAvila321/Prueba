@@ -1339,24 +1339,29 @@ class App(tk.Tk):
         self.lbl_sw2.configure(text=(
             ("Disponible = stock + (solicitado + en tránsito) × " + t + " L. " if inv else
              "Sin inventario: disponible = saldo de la proyección anterior. ")
-            + f"Falta = consumo del plazo + margen {fmt_pct(plan['margen'])} − disponible. «Se acaba el» = día en que el "
+            + f"Saldo post = disponible − (consumo + margen {fmt_pct(plan['margen'])}); negativo = no alcanza. "
+              f"Falta = consumo del plazo + margen − disponible. «Se acaba el» = día en que el "
               f"consumo semana a semana supera lo disponible; «Pedir antes del» = ese día − {plan['dias']} días de "
               "demora. Rojo = pedir ya o esta semana · amarillo = hay que pedir · verde = alcanza."))
-        cols = [("p", "N° parte", 66, "w"), ("n", "Lubricante", 170, "w"),
-                ("c", "Consumo del plazo (L)", 152, "center"),
-                ("d", "Stock + en camino (L)" if inv else "Saldo anterior (L)", 152, "center"),
-                ("f", "Falta (L)", 80, "center"), ("t", f"Tarros a pedir ({t} L)", 152, "center"),
-                ("v", "Total $", 110, "center"), ("a", "Se acaba el", 110, "center"),
-                ("q", "Pedir antes del", 120, "center")]
+        cols = [("p", "N° parte", 64, "w"), ("n", "Lubricante", 138, "w"),
+                ("c", "Consumo plazo (L)", 132, "center"),
+                ("d", "Stock+camino (L)" if inv else "Saldo ant. (L)", 122, "center"),
+                ("s", f"Saldo post ({fmt_fecha(plan['fin'])})", 166, "center"),
+                ("f", "Falta (L)", 70, "center"), ("t", f"Tarros ({t} L)", 98, "center"),
+                ("v", "Total $", 100, "center"), ("a", "Se acaba el", 104, "center"),
+                ("q", "Pedir antes del", 112, "center")]
         filas, tags = [], []
         for f in plan["filas"]:
             agota, pedir = self.m.texto_cuando(f)
-            filas.append([f["parte"], f["nombre"], f["consumo"], f["disponible"], f["falta"], f["tarros"],
+            sp = f["saldo_post"]
+            filas.append([f["parte"], f["nombre"], f["consumo"], f["disponible"],
+                          ("−" + fmt_num(-sp)) if sp < 0 else fmt_num(sp), f["falta"], f["tarros"],
                           _pesos(f["valor"]), agota, pedir])
             tags.append(self.COLOR_PLAN.get(f["estado"], ""))
         tt = plan["total"]
-        filas.append(["TOTAL", "", tt["consumo"], tt["disponible"], tt["falta"], tt["tarros"], _pesos(tt["valor"]),
-                      "", ""])
+        sp = tt["saldo_post"]
+        filas.append(["TOTAL", "", tt["consumo"], tt["disponible"], ("−" + fmt_num(-sp)) if sp < 0 else fmt_num(sp),
+                      tt["falta"], tt["tarros"], _pesos(tt["valor"]), "", ""])
         tv = self._reemplazar_tabla(self.sw2_marco, cols, filas, tags + ["total"])
         tv.bind("<<TreeviewSelect>>", lambda _e, tv=tv: self._detalle_plan(tv))
         self.lbl_sw2_det.configure(text="Haga clic en un aceite para ver el detalle del cálculo (consumo, margen, "

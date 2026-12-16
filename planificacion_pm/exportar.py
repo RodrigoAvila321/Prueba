@@ -342,7 +342,8 @@ def escribir_plan_pedido(ws, m: Motor, s: dict, plan: dict, r0: int) -> int:
             f"Margen {fmt_pct(plan['margen'])} (L)", "Total con margen (L)"]
            + (["Stock bodega (L)", "Solicitado pendiente (tarros)", "En tránsito a faena (tarros)"] if inv
               else ["Saldo de la proyección anterior (L)"])
-           + ["Disponible (L)", "Falta (L)", f"Tarros ({tarro} L) a pedir", "Precio unitario (referencial)",
+           + ["Disponible (L)", f"Saldo post ({fmt_fecha(plan['fin'])}) (L)", "Falta (L)", f"Tarros ({tarro} L) a pedir",
+              "Precio unitario (referencial)",
               "Total $ (precio × tarros)", "Se acaba el", f"Pedir antes del ({plan['dias']} días de demora)"])
     nc = len(hdr)
     for j, h in enumerate(hdr, start=1):
@@ -353,7 +354,7 @@ def escribir_plan_pedido(ws, m: Motor, s: dict, plan: dict, r0: int) -> int:
         agota, pedir = Motor.texto_cuando(f)
         vals = ([f["parte"], f["nombre"], *f["por_eq"], f["consumo"], f["margen"], f["necesidad"]]
                 + ([f["stock"], f["solicitado"], f["transito"]] if inv else [f["disponible"]])
-                + [f["disponible"], f["falta"], f["tarros"], f["precio"], f["valor"], agota, pedir])
+                + [f["disponible"], f["saldo_post"], f["falta"], f["tarros"], f["precio"], f["valor"], agota, pedir])
         for j, v in enumerate(vals, start=1):
             ws.cell(i, j, v)
     r = r0 + 1 + len(plan["filas"])
@@ -373,6 +374,12 @@ def escribir_plan_pedido(ws, m: Motor, s: dict, plan: dict, r0: int) -> int:
     c_tar = c_prec - 1
     _destacar_tarros(ws, r0 + 1, r, c_tar)
     _destacar_tarros(ws, r0 + 1, r, c_prec + 1)
+    c_sal = c_prec - 3
+    for i in range(r0 + 1, r + 1):
+        v = ws.cell(i, c_sal).value or 0
+        ws.cell(i, c_sal).fill = PatternFill("solid", fgColor="DFF3E6" if v >= 0 else "FADBD8")
+        ws.cell(i, c_sal).font = Font(name="Arial", size=10, bold=True, color="1D6B3D" if v >= 0 else "A12A2A")
+        ws.cell(i, c_sal).number_format = "#,##0;-#,##0;0"
     for i, f in enumerate(plan["filas"], start=r0 + 1):
         bg, fg = colores.get(f["estado"], ("FFFFFF", "000000"))
         for c in (nc - 1, nc):
@@ -382,7 +389,8 @@ def escribir_plan_pedido(ws, m: Motor, s: dict, plan: dict, r0: int) -> int:
     ws.cell(r + 3, 1, f"Cómo se lee: Total con margen = consumos del plazo + margen {fmt_pct(plan['margen'])}. "
             + ("Disponible = stock + (solicitado + en tránsito) × " + tarro + " L. " if inv else
                "Disponible = saldo de lo pedido en la proyección anterior. ")
-            + f"Falta = total con margen − disponible (0 si alcanza). Tarros a pedir = falta ÷ {tarro} L, redondeado "
+            + f"Saldo post ({fmt_fecha(plan['fin'])}) = disponible − total con margen (negativo = no alcanza). "
+            f"Falta = total con margen − disponible (0 si alcanza). Tarros a pedir = falta ÷ {tarro} L, redondeado "
             "hacia arriba; Total $ = precio unitario (referencial) × tarros a pedir. «Se acaba el» = día en que el "
             "consumo acumulado semana a semana supera lo disponible; «Pedir antes del» = ese día menos los días de "
             "demora de un pedido.").font = Font(name="Arial", size=10, italic=True, color=GRIS)

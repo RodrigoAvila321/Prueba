@@ -695,10 +695,11 @@ class Motor:
             filas.append(dict(parte=pt, nombre=f["nombre"], por_eq=f["por_eq"], consumo=f["total"], margen=f["margen"],
                               necesidad=f["con_margen"], stock=stock, solicitado=sol, transito=tra,
                               camino=((sol or 0) + (tra or 0)) * tarro if inv else None, disponible=disp,
+                              saldo_post=disp - f["con_margen"],
                               falta=falta, tarros=tarros, precio=self.precio(pt), valor=tarros * self.precio(pt),
                               agota=agota, pedir=pedir, estado=estado))
         tot = {k: sum((x[k] or 0) for x in filas) for k in ("consumo", "margen", "necesidad", "disponible", "falta",
-                                                             "tarros", "valor")}
+                                                             "tarros", "valor", "saldo_post")}
         for k in ("stock", "solicitado", "transito", "camino"):
             tot[k] = sum((x[k] or 0) for x in filas) if inv else None
         return dict(modo="inventario" if inv else "proyeccion", hay_anterior=bool(nn.get("hay")), filas=filas,
@@ -723,7 +724,9 @@ class Motor:
                     f"{n(f['transito'])} tarro(s) × {t} L = {n(f['disponible'])} L disponibles.  ")
         else:
             txt += f"Saldo de la proyección anterior: {n(f['disponible'])} L.  "
-        txt += f"Falta {n(f['falta'])} L → {f['tarros']} tarro(s) de {t} L (${n(f['valor'])}).  "
+        sp = f["saldo_post"]
+        txt += (f"Saldo post al {fmt_fecha(plan['fin'])}: {'−' if sp < 0 else ''}{n(abs(sp))} L.  "
+                f"Falta {n(f['falta'])} L → {f['tarros']} tarro(s) de {t} L (${n(f['valor'])}).  ")
         if f["agota"]:
             txt += (f"Con el consumo semana a semana lo disponible se acaba el {fmt_fecha(f['agota'])}; como un pedido "
                     f"demora {plan['dias']} días, hay que pedir antes del {fmt_fecha(f['pedir'])}"

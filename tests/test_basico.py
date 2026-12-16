@@ -195,6 +195,9 @@ def test_exportar_pedido(tmp_path):
     mg = float(m.p["margen"])
     assert d["Consumos total (L)"] == 140 and d["Stock bodega (L)"] == 100
     assert abs(d["Falta (L)"] - (140 * (1 + mg) - 100)) < 1e-6
+    sp = next(k for k in hdr if k and str(k).startswith("Saldo post (21-01-2026)"))
+    assert hdr.index(sp) == hdr.index("Disponible (L)") + 1
+    assert abs(d[sp] - (100 - 140 * (1 + mg))) < 1e-6                       # disponible − total con margen
     # plan: 20 L/día y 100 L de stock -> se acaba al 6.° día (20-01); con 14 días de demora ya hay que pedir
     s = m.semanas(dt.date(2026, 1, 15), 1)
     plan = m.plan_pedido(s, m.necesidad_neta(s, None, None))
