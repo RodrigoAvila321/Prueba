@@ -1,19 +1,102 @@
-"""Componentes de interfaz reutilizables (Tkinter) con el tema de mantenimiento."""
+"""Componentes de interfaz reutilizables (Tkinter) con el tema corporativo."""
 from __future__ import annotations
 
 import math
+import time
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
+from PIL import Image, ImageDraw, ImageTk
+
 from . import TITULO, tema
-from .tema import ACENTO, AMARILLO, BORDE, FONDO, FUENTE, NAVY, SUAVE, TARJETA, TEXTO
+from .escala import px
+from .tema import ACENTO, BORDE, FONDO, FUENTE, NAVY, NEUTRO, RIEL, SUAVE, SUAVE_FONDO, TARJETA, TEXTO
 from .util import es_num, fmt_num, parse_num
 
 AZUL = NAVY
-AZUL_CLARO = "#E3EAF3"
 ROJO = tema.ROJO
 VERDE = tema.VERDE
 NARANJA = ACENTO
+
+
+class Boton(ttk.Button):
+    """Botón «Principal», «Secundario» o «Peligro» que cambia de color de forma gradual al pasar el mouse."""
+
+    _turno = 0
+
+    def __init__(self, parent, text="", command=None, tipo="Secundario", **kw):
+        self._detras = "Fondo." if _fondo_de(parent) == FONDO else ""
+        self._tipo = tipo
+        self._est = f"{self._detras}{tipo}.TButton"
+        super().__init__(parent, text=text, command=command, style=self._est, cursor="hand2", **kw)
+        self._paso, self._tarea, self._ranura = 0, None, 0
+        self.bind("<Enter>", lambda _e: self._ir(tema.PASOS), add="+")
+        self.bind("<Leave>", lambda _e: self._ir(0), add="+")
+
+    def _ir(self, meta):
+        if self._tarea:
+            self.after_cancel(self._tarea)
+            self._tarea = None
+        elif self._paso != meta:
+            Boton._turno += 1
+            self._ranura = Boton._turno % 2
+        self._cuadro(meta)
+
+    def _cuadro(self, meta):
+        self._tarea = None
+        if self._paso == meta or self.instate(["disabled"]) or self.instate(["pressed"]):
+            self._paso = meta
+            self.configure(style=self._est)      # el estilo normal ya muestra el color final
+            return
+        self._paso += 1 if meta > self._paso else -1
+        clave = f"{self._detras}{self._tipo}.anim{self._ranura}"
+        detras = FONDO if self._detras else TARJETA
+        foto = tema._fotos.get((clave, "x"))
+        if foto is not None:
+            foto.paste(tema._img_boton(self._tipo, detras, self._paso / tema.PASOS))
+            self.configure(style=f"Anim{self._ranura}.{self._est}")
+        self._tarea = self.after(16, lambda: self._cuadro(meta))
+
+
+def _fondo_de(w) -> str:
+    try:
+        return str(w.cget("background")).upper()
+    except tk.TclError:
+        return str(ttk.Style().lookup(w.cget("style") or w.winfo_class(), "background")).upper()
+
+
+class Barra(ttk.Scrollbar):
+    """Barra de desplazamiento que se esconde cuando todo cabe."""
+
+    _visible, _cambios, _tarea = False, (), None
+
+    def colocar(self, **kw):
+        """Reserva su lugar en la grilla, escondida hasta que haga falta."""
+        self.grid(**kw)
+        self.grid_remove()
+
+    def set(self, a, b):
+        super().set(a, b)
+        # se decide al terminar de llenar la tabla, no en cada fila
+        if self._tarea is None and self._falta() != self._visible:
+            self._tarea = self.after_idle(self._decidir)
+
+    def _falta(self):
+        a, b = self.get()[:2]
+        return a > 0 or b < 1
+
+    def _decidir(self):
+        self._tarea = None
+        falta = self._falta()
+        if falta == self._visible:
+            return
+        ahora = time.monotonic()
+        self._cambios = [t for t in self._cambios if ahora - t < 0.5] + [ahora]
+        # esconderla cambia el espacio de la tabla: si eso la hace volver una y otra vez, se queda visible
+        if falta or len(self._cambios) < 6:
+            self._visible = falta
+            self.grid() if falta else self.grid_remove()
 
 
 def tabla(parent, columnas, height=8, stretch_last=True):
@@ -21,24 +104,27 @@ def tabla(parent, columnas, height=8, stretch_last=True):
     marco = ttk.Frame(parent)
     ids = [c[0] for c in columnas]
     tv = ttk.Treeview(marco, columns=ids, show="headings", height=height)
+    letra = tkfont.Font(parent, family=FUENTE, size=9, weight="bold")
     for i, (cid, tit, ancho, anc) in enumerate(columnas):
-        tv.heading(cid, text=tit)
-        tv.column(cid, width=ancho, anchor=anc, stretch=(stretch_last and i == len(columnas) - 1))
-    sy = ttk.Scrollbar(marco, orient="vertical", command=tv.yview)
-    sx = ttk.Scrollbar(marco, orient="horizontal", command=tv.xview)
+        tit = tit.replace("\n", " · ")
+        tv.heading(cid, text=tit, anchor=anc)
+        ancho = max(px(ancho), min(letra.measure(tit) + px(14), px(ancho * 1.6)))     # que el título no se corte
+        tv.column(cid, width=int(ancho), minwidth=px(20), anchor=anc, stretch=(stretch_last and i == len(columnas) - 1))
+    sy = Barra(marco, orient="vertical", command=tv.yview)
+    sx = Barra(marco, orient="horizontal", command=tv.xview)
     tv.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
     tv.grid(row=0, column=0, sticky="nsew")
-    sy.grid(row=0, column=1, sticky="ns")
-    sx.grid(row=1, column=0, sticky="ew")
+    sy.colocar(row=0, column=1, sticky="ns")
+    sx.colocar(row=1, column=0, sticky="ew")
     marco.rowconfigure(0, weight=1)
     marco.columnconfigure(0, weight=1)
-    tv.tag_configure("par", background="#F5F8FB")
-    tv.tag_configure("total", background="#E3EAF3", foreground=NAVY, font=(FUENTE, 9, "bold"))
-    tv.tag_configure("rojo", background="#FADBD8", foreground="#8E1B1B")
-    tv.tag_configure("amarillo", background="#FFF1CC", foreground="#7A5200")
-    tv.tag_configure("verde", background="#DFF3E6", foreground="#1D6B3D")
-    tv.tag_configure("kit", background="#FDEBD8", foreground="#8A4A0E", font=(FUENTE, 9, "bold"))
-    tv.tag_configure("gris", foreground="#7F7F7F")
+    tv.tag_configure("par", background="#F9FAFC")
+    tv.tag_configure("total", background="#E9EEF5", foreground=NAVY, font=(FUENTE, 9, "bold"))
+    for tag, (bg, fg) in (("rojo", tema.EST_ROJO), ("amarillo", tema.EST_AMBAR), ("verde", tema.EST_VERDE),
+                          ("azul", tema.EST_AZUL)):
+        tv.tag_configure(tag, background=bg, foreground=fg)
+    tv.tag_configure("kit", background="#EEF2F7", foreground=NAVY, font=(FUENTE, 9, "bold"))
+    tv.tag_configure("gris", foreground="#7C8794")
     return marco, tv
 
 
@@ -61,26 +147,63 @@ def _txt(v):
     return str(v)
 
 
+_SIGLAS = {"PM", "TBO", "NP", "CPH", "PDF", "PTO", "L", "H"}
+
+
+def titulo_normal(txt: str) -> str:
+    """«2. COMPRA DEL PERÍODO» -> «2. Compra del período» (conserva siglas, códigos y lo que ya venía en minúsculas)."""
+    out, primera = [], True
+    for w in str(txt).split(" "):
+        letras = "".join(ch for ch in w if ch.isalpha())
+        if letras and w == w.upper() and letras not in _SIGLAS and not any(ch.isdigit() for ch in w):
+            comillas = w.startswith("«")
+            w = w.lower()
+            if primera or comillas:
+                i = next(k for k, ch in enumerate(w) if ch.isalpha())
+                w = w[:i] + w[i].upper() + w[i + 1:]
+        if letras:
+            primera = False
+        out.append(w)
+    return " ".join(out)
+
+
+def ajustar_textos(marco, margen: int):
+    """Los textos largos puestos directamente en `marco` se reparten en líneas según el ancho disponible."""
+    maximos: dict = {}
+
+    def ajustar(e):
+        if e.widget is not marco:
+            return
+        for w in marco.winfo_children():
+            if w.winfo_class() not in ("TLabel", "Label"):
+                continue
+            if w not in maximos:
+                maximos[w] = int(float(str(w.cget("wraplength") or 0)))
+            tope = max(px(200), e.width - px(margen))
+            if maximos[w] or w.winfo_reqwidth() > tope:
+                w.configure(wraplength=str(min(maximos[w] or tope, tope)))
+    marco.bind("<Configure>", ajustar, add="+")
+
+
 class Seccion(ttk.Frame):
     """Tarjeta blanca con ícono y título. Los hijos se ubican con grid o pack como en un marco normal."""
 
     def __init__(self, parent, titulo, icono="herramientas", **kw):
-        super().__init__(parent, style="Card.TFrame", padding=(14, 46, 14, 12), **kw)
+        super().__init__(parent, style="Card.TFrame", padding=(20, 56, 20, 18), **kw)
         cab = ttk.Frame(self)
-        self._img = tema.icono(self, icono, 18, ACENTO)
-        ttk.Label(cab, image=self._img).pack(side="left", padx=(0, 8))
-        self._lbl = ttk.Label(cab, text=titulo, style="SecTitulo.TLabel")
+        self._img = tema.icono(self, icono, 18, "#6C7C91")
+        ttk.Label(cab, image=self._img).pack(side="left", padx=(0, 10))
+        self._lbl = ttk.Label(cab, text=titulo_normal(titulo), style="SecTitulo.TLabel")
         self._lbl.pack(side="left")
-        cab.place(x=14, y=12, bordermode="outside")
-        linea = tk.Frame(self, height=2, background="#EEF1F5")
-        linea.place(x=14, y=40, relwidth=1, width=-28, bordermode="outside")
+        cab.place(x=20, y=16, bordermode="outside")
         cab.lift()
+        ajustar_textos(self, 40)
 
     def configure(self, cnf=None, **kw):
         if isinstance(cnf, dict) and "text" in cnf:
             kw["text"] = cnf.pop("text")
         if "text" in kw:
-            self._lbl.configure(text=kw.pop("text"))
+            self._lbl.configure(text=titulo_normal(kw.pop("text")))
             if not kw and not cnf:
                 return None
         return super().configure(cnf, **kw)
@@ -88,128 +211,168 @@ class Seccion(ttk.Frame):
     config = configure
 
 
-class Tarjeta(tk.Frame):
-    """Indicador: título pequeño + valor grande, con franja de color según el estado."""
+class Tarjeta(ttk.Frame):
+    """Indicador: título pequeño + valor grande; el color del valor indica el estado.
+
+    Las etiquetas piden un ancho fijo (width=1) y se estiran: si pidieran el de su texto, ajustar la letra cambiaría el
+    ancho de la tarjeta, que volvería a ajustar la letra sin fin."""
 
     def __init__(self, parent, titulo, ancho=18):
-        super().__init__(parent, background=TARJETA, highlightthickness=1, highlightbackground=BORDE)
-        self.franja = tk.Frame(self, width=5, background="#C9D3DE")
-        self.franja.pack(side="left", fill="y")
-        cuerpo = tk.Frame(self, background=TARJETA, padx=10, pady=6)
-        cuerpo.pack(side="left", fill="both", expand=True)
-        self.lbl = tk.Label(cuerpo, text=titulo, background=TARJETA, foreground=SUAVE, font=(FUENTE, 8),
-                            wraplength=ancho * 8, justify="left", anchor="w")
+        super().__init__(parent, style="Kpi.TFrame", padding=(12, 9, 10, 9))
+        self.lbl = tk.Label(self, text=titulo, background=SUAVE_FONDO, foreground=SUAVE, font=(FUENTE, 8),
+                            width=1, wraplength=ancho * 8, justify="left", anchor="w")
         self.lbl.pack(anchor="w", fill="x")
-        self.val = tk.Label(cuerpo, text="", background=TARJETA, foreground=TEXTO, font=(FUENTE, 12, "bold"),
-                            wraplength=ancho * 9, justify="left", anchor="w")
-        self.val.pack(anchor="w", fill="x")
-        cuerpo.bind("<Configure>", self._ajustar)
+        self.val = tk.Label(self, text="", background=SUAVE_FONDO, foreground=TEXTO, font=(FUENTE, 13, "bold"),
+                            width=1, wraplength=ancho * 9, justify="left", anchor="w")
+        self.val.pack(anchor="w", fill="x", pady=(3, 0))
+        self._ancho = 0
+        self.bind("<Configure>", self._ajustar)
 
-    def _ajustar(self, e):
-        w = max(60, e.width - 22)
-        self.lbl.configure(wraplength=w)
-        self.val.configure(wraplength=w)
+    def _ajustar(self, e=None):
+        if e is not None:
+            self._ancho = max(px(60), e.width - px(24))
+            self.lbl.configure(wraplength=str(self._ancho))
+            self.val.configure(wraplength=str(self._ancho))
+        if not self._ancho:
+            return
+        palabras = str(self.val.cget("text")).split() or [""]
+        for tam in (13, 12, 11, 10, 9):             # la letra más grande en que ninguna palabra se corta
+            f = tkfont.Font(self, family=FUENTE, size=tam, weight="bold")
+            if max(f.measure(p) for p in palabras) <= self._ancho or tam == 9:
+                self.val.configure(font=(FUENTE, tam, "bold"))
+                break
 
     def set(self, valor, color=None, titulo=None):
         txt = _txt(valor)
-        largo = max((len(w) for w in txt.split()), default=0)
-        self.val.configure(text=txt, foreground=color or TEXTO,
-                           font=(FUENTE, 12 if largo <= 9 else 10, "bold"))
-        self.franja.configure(background=color or "#C9D3DE")
+        if txt.isupper() and not any(ch.isdigit() for ch in txt):
+            txt = txt.capitalize()
+        self.val.configure(text=txt, foreground=color or TEXTO)
         if titulo is not None:
             self.lbl.configure(text=titulo)
+        self._ajustar()
 
 
 class Medidor(tk.Canvas):
-    """Medidor circular (horas usadas del intervalo de PM)."""
+    """Medidor circular (horas usadas del intervalo de PM), suavizado y con llenado animado."""
+
+    CUADROS = 18
 
     def __init__(self, parent, tam=190):
-        super().__init__(parent, width=tam, height=tam, background=TARJETA, highlightthickness=0)
-        self.tam = tam
+        self.tam = px(tam)
+        super().__init__(parent, width=self.tam, height=self.tam, background=TARJETA, highlightthickness=0)
+        self._frac, self._tarea = 0.0, None
+
+    def _imagen(self, frac, color):
+        t, k, g = self.tam, 3, px(13)
+        im = Image.new("RGB", (t * k, t * k), TARJETA)
+        d = ImageDraw.Draw(im)
+        m, c, r = px(10) * k, t * k / 2, t * k / 2 - px(10) * k
+        d.arc((m, m, t * k - m, t * k - m), 120, 420, fill=RIEL, width=g * k)
+        if frac > 0:
+            d.arc((m, m, t * k - m, t * k - m), 120, 120 + 300 * frac, fill=color, width=g * k)
+
+        def punta(grados, col):                     # extremos redondeados
+            a, rc = math.radians(grados), r - g * k / 2
+            x, y, q = c + rc * math.cos(a), c + rc * math.sin(a), g * k / 2 - 1
+            d.ellipse((x - q, y - q, x + q, y + q), fill=col)
+        punta(60, color if frac >= 1 else RIEL)
+        punta(120, color if frac > 0 else RIEL)
+        if frac > 0:
+            punta(120 + 300 * frac, color)
+        return im.resize((t, t), Image.LANCZOS)
 
     def dibujar(self, valor, maximo, color, grande, chico, pie=""):
         self.delete("all")
-        t, g = self.tam, 18
-        caja = (g, g, t - g, t - g)
-        self.create_arc(caja, start=-60, extent=300, style="arc", width=g, outline="#E6EBF1")
-        frac = 0 if not maximo else max(0.0, min(1.0, valor / maximo))
-        if frac > 0:
-            self.create_arc(caja, start=240, extent=-300 * frac, style="arc", width=g, outline=color)
-        for k in range(11):
-            a = math.radians(240 - 30 * k)
-            r1, r2 = t / 2 - g - 6, t / 2 - g - (14 if k % 5 == 0 else 10)
-            c = t / 2
-            self.create_line(c + r1 * math.cos(a), c - r1 * math.sin(a), c + r2 * math.cos(a), c - r2 * math.sin(a),
-                             fill="#B8C3CF", width=2)
-        self.create_text(t / 2, t / 2 - 8, text=grande, fill=color, font=(FUENTE, 22, "bold"))
-        self.create_text(t / 2, t / 2 + 22, text=chico, fill=SUAVE, font=(FUENTE, 9), width=t - 70, justify="center")
+        if self._tarea:
+            self.after_cancel(self._tarea)
+        t = self.tam
+        meta = 0.0 if not maximo else max(0.0, min(1.0, valor / maximo))
+        self._foto = ImageTk.PhotoImage(self._imagen(self._frac, color), master=self)
+        self.create_image(0, 0, image=self._foto, anchor="nw")
+        self.create_text(t / 2, t / 2 - px(9), text=grande.capitalize() if grande.isupper() else grande, fill=color
+                         if color != NEUTRO else SUAVE, font=(FUENTE, 22 if len(grande) < 7 else 17, "bold"))
+        self.create_text(t / 2, t / 2 + px(20), text=chico, fill=SUAVE, font=(FUENTE, 9), width=str(t - px(66)),
+                         justify="center")
         if pie:
-            self.create_text(t / 2, t - 10, text=pie, fill=TEXTO, font=(FUENTE, 9, "bold"))
+            self.create_text(t / 2, t - px(8), text=pie, fill=TEXTO, font=(FUENTE, 9))
+        self._animar(self._frac, meta, color, 1)
+
+    def _animar(self, desde, meta, color, i):
+        x = 1 - (1 - i / self.CUADROS) ** 3         # parte rápido y termina suave
+        self._frac = desde + (meta - desde) * x
+        self._foto.paste(self._imagen(self._frac, color))
+        self._tarea = self.after(18, lambda: self._animar(desde, meta, color, i + 1)) \
+            if i < self.CUADROS and desde != meta else None
 
 
 class VidaAceites(tk.Canvas):
     """Barras de vida útil de cada aceite: horas acumuladas sobre su frecuencia de cambio."""
 
-    ALTO = 30
+    ALTO = 34
+    COLOR = {"Cambio vencido": (ROJO, tema.EST_ROJO), "Cambio próximo": (tema.AMBAR, tema.EST_AMBAR),
+             "En condiciones": (VERDE, tema.EST_VERDE)}
 
     def __init__(self, parent):
-        super().__init__(parent, background=TARJETA, highlightthickness=0, height=200)
-        self._filas = []
+        super().__init__(parent, background=TARJETA, highlightthickness=0, height=px(200))
+        self._filas, self._fotos = [], {}
         self.bind("<Configure>", lambda _e: self._dibujar())
 
     def dibujar(self, filas):
         self._filas = filas
-        self.configure(height=max(60, len(filas) * self.ALTO + 30))
+        self.configure(height=max(px(60), px(len(filas) * self.ALTO + 26)))
         self._dibujar()
+
+    def _pieza(self, w, h, color, frac=None):
+        """Barra o etiqueta de puntas redondeadas (con `frac`, relleno parcial sobre el riel)."""
+        clave = (w, h, color, None if frac is None else round(frac, 3))
+        if clave not in self._fotos:
+            k = 4
+            im = Image.new("RGB", (w * k, h * k), TARJETA)
+            d = ImageDraw.Draw(im)
+            d.rounded_rectangle((0, 0, w * k - 1, h * k - 1), h * k / 2, fill=color if frac is None else RIEL)
+            if frac:
+                d.rounded_rectangle((0, 0, max(h * k, w * k * frac) - 1, h * k - 1), h * k / 2, fill=color)
+            self._fotos[clave] = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS), master=self)
+        return self._fotos[clave]
 
     def _dibujar(self):
         self.delete("all")
-        w = max(self.winfo_width(), 560)
-        x_bar, w_txt, w_est = 210, 150, 120
-        w_bar = max(80, w - x_bar - w_txt - w_est - 10)
-        y = 6
-        self.create_text(4, y + 6, text="Componente", anchor="w", fill=SUAVE, font=(FUENTE, 8, "bold"))
-        self.create_text(x_bar, y + 6, text="Vida útil del aceite (horas desde el último cambio / frecuencia)",
-                         anchor="w", fill=SUAVE, font=(FUENTE, 8, "bold"))
-        y += 22
-        colores = {"Cambio vencido": tema.ROJO, "Cambio próximo": "#E0A100", "En condiciones": tema.VERDE}
-        for i, a in enumerate(self._filas):
-            if i % 2:
-                self.create_rectangle(0, y - 2, w, y + self.ALTO - 4, fill="#F7F9FC", outline="")
-            cy = y + (self.ALTO - 6) / 2
-            self.create_text(4, cy, text=a["componente"], anchor="w", fill=TEXTO, font=(FUENTE, 9))
-            col = colores.get(a["estado"], "#9AA6B2")
-            self.create_rectangle(x_bar, cy - 7, x_bar + w_bar, cy + 7, fill="#E6EBF1", outline="")
+        if len(self._fotos) > 150:
+            self._fotos.clear()
+        w = max(self.winfo_width(), px(400))
+        # columnas según el espacio: nombre · barra · horas · estado
+        corto = w < px(520)
+        w_est, w_txt = px(112), px(96 if corto else 164)
+        x_bar = px(170 if corto else 178)
+        w_bar = max(px(40), w - x_bar - w_txt - w_est)
+        y = px(6)
+        cab = dict(anchor="w", fill=SUAVE, font=(FUENTE, 8))
+        self.create_text(px(2), y + px(4), text="Componente", **cab)
+        self.create_text(x_bar, y + px(4), text="Horas desde el último cambio / frecuencia", **cab)
+        y += px(20)
+        alto = px(self.ALTO)
+        for a in self._filas:
+            self.create_line(0, y, w, y, fill="#EDF0F4")
+            cy = y + alto // 2
+            self.create_text(px(2), cy, text=a["componente"], anchor="w", fill=TEXTO, font=(FUENTE, 9))
+            col, (bg, fg) = self.COLOR.get(a["estado"], (NEUTRO, tema.EST_GRIS))
+            hb = px(8)
             if es_num(a["acum"]) and a["frecuencia"]:
                 frac = max(0.0, min(1.0, a["acum"] / a["frecuencia"]))
-                if frac > 0:
-                    self.create_rectangle(x_bar, cy - 7, x_bar + w_bar * frac, cy + 7, fill=col, outline="")
                 txt = f"{fmt_num(a['acum'])} / {fmt_num(a['frecuencia'])} h"
-                if es_num(a["rest"]):
+                if es_num(a["rest"]) and not corto:
                     txt += f"  ·  restan {fmt_num(a['rest'])}" if a["rest"] > 0 else "  ·  vencido"
             else:
+                frac = 0.0
                 txt = f"{a['ult']} · cada {fmt_num(a['frecuencia'])} h"
-            self.create_text(x_bar + w_bar + 8, cy, text=txt, anchor="w", fill=TEXTO, font=(FUENTE, 8))
-            xe = w - w_est
+            self.create_image(x_bar, cy - hb // 2, image=self._pieza(w_bar, hb, col, frac), anchor="nw")
+            self.create_text(x_bar + w_bar + px(10), cy, text=txt, anchor="w", fill=SUAVE, font=(FUENTE, 8))
             etiqueta = a["estado"] if a["estado"] != "-" else "Sin registro"
-            self.create_rectangle(xe, cy - 10, w - 6, cy + 10, fill=col, outline="")
-            self.create_text((xe + w - 6) / 2, cy, text=etiqueta, fill="#FFFFFF", font=(FUENTE, 8, "bold"))
-            y += self.ALTO
-
-
-class FranjaSeguridad(tk.Canvas):
-    """Franja diagonal amarilla y negra (señalética de mantenimiento)."""
-
-    def __init__(self, parent, alto=7):
-        super().__init__(parent, height=alto, highlightthickness=0, background=AMARILLO)
-        self.alto = alto
-        self.bind("<Configure>", self._dibujar)
-
-    def _dibujar(self, e):
-        self.delete("all")
-        h = self.alto
-        for x in range(-h, e.width + h, 2 * h + 4):
-            self.create_polygon(x, h, x + h, 0, x + 2 * h, 0, x + h, h, fill="#222831", outline="")
+            wp, hp = w_est - px(8), px(22)
+            xe = w - wp
+            self.create_image(xe, cy - hp // 2, image=self._pieza(wp, hp, bg), anchor="nw")
+            self.create_text(xe + wp / 2, cy, text=etiqueta, fill=fg, font=(FUENTE, 8, "bold"))
+            y += alto
 
 
 class DialogoTexto(tk.Toplevel):
@@ -227,8 +390,8 @@ class DialogoTexto(tk.Toplevel):
         e.pack(padx=12, pady=(0, 8), anchor="w")
         b = ttk.Frame(self, padding=(12, 0, 12, 12))
         b.pack(fill="x")
-        ttk.Button(b, text="Aceptar", command=self._ok).pack(side="right", padx=4)
-        ttk.Button(b, text="Cancelar", command=self.destroy).pack(side="right")
+        Boton(b, text="Aceptar", command=self._ok, tipo="Principal").pack(side="right", padx=4)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right")
         self.bind("<Return>", lambda _e: self._ok())
         self.bind("<Escape>", lambda _e: self.destroy())
         e.focus_set()
@@ -253,7 +416,7 @@ class DialogoResumen(tk.Toplevel):
         self.resultado = None
         f = tk.Frame(self, background=TARJETA, padx=22, pady=18)
         f.pack(fill="both")
-        self._img = tema.icono(self, "historial", 22, ACENTO)
+        self._img = tema.icono(self, "historial", 22, NAVY)
         tk.Label(f, image=self._img, text="  Resumen de PM ejecutadas", compound="left", background=TARJETA,
                  foreground=NAVY, font=(FUENTE, 13, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
         tk.Label(f, text="¿A qué turno pertenece este resumen?", background=TARJETA, foreground=TEXTO,
@@ -264,7 +427,7 @@ class DialogoResumen(tk.Toplevel):
         self._botones = {}
         for t in ("Turno A", "Turno B"):
             b = tk.Label(bt, text=t, width=12, pady=10, cursor="hand2", font=(FUENTE, 11, "bold"),
-                         background="#EEF2F6", foreground=NAVY, highlightthickness=2, highlightbackground=BORDE)
+                         background=SUAVE_FONDO, foreground=NAVY, highlightthickness=1, highlightbackground=BORDE)
             b.pack(side="left", padx=(0, 10))
             b.bind("<Button-1>", lambda _e, t=t: self._elegir(t))
             self._botones[t] = b
@@ -278,8 +441,8 @@ class DialogoResumen(tk.Toplevel):
                  foreground=SUAVE, font=(FUENTE, 8)).grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 0))
         b = tk.Frame(f, background=TARJETA)
         b.grid(row=7, column=0, columnspan=2, sticky="e", pady=(16, 0))
-        ttk.Button(b, text="Cancelar", style="Gris.TButton", command=self.destroy).pack(side="right")
-        ttk.Button(b, text="Generar PDF", style="Verde.TButton", command=self._ok).pack(side="right", padx=8)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right")
+        Boton(b, text="Generar PDF", command=self._ok, tipo="Principal").pack(side="right", padx=8)
         self.bind("<Escape>", lambda _e: self.destroy())
         _centrar(self, parent)
         self.grab_set()
@@ -289,8 +452,8 @@ class DialogoResumen(tk.Toplevel):
         self.turno.set(t)
         for k, b in self._botones.items():
             sel = k == t
-            b.configure(background=ACENTO if sel else "#EEF2F6", foreground="#FFFFFF" if sel else NAVY,
-                        highlightbackground=ACENTO if sel else BORDE)
+            b.configure(background=tema.NAVY2 if sel else SUAVE_FONDO, foreground="#FFFFFF" if sel else NAVY,
+                        highlightbackground=tema.NAVY2 if sel else BORDE)
 
     def _ok(self):
         from .util import parse_fecha
@@ -319,7 +482,7 @@ class DialogoEquipos(tk.Toplevel):
         self.resultado = None
         f = tk.Frame(self, background=TARJETA, padx=22, pady=18)
         f.pack(fill="both")
-        self._img = tema.icono(self, "camion", 22, ACENTO)
+        self._img = tema.icono(self, "camion", 22, NAVY)
         tk.Label(f, image=self._img, text=f"  {titulo}", compound="left", background=TARJETA, foreground=NAVY,
                  font=(FUENTE, 13, "bold")).pack(anchor="w")
         tk.Label(f, text="Marque los equipos que quiere incluir:", background=TARJETA, foreground=TEXTO,
@@ -334,13 +497,13 @@ class DialogoEquipos(tk.Toplevel):
             self.vars[eq] = v
         b0 = tk.Frame(f, background=TARJETA)
         b0.pack(anchor="w", pady=(8, 0))
-        ttk.Button(b0, text="Todos", style="Gris.TButton", command=lambda: self._todos(True)).pack(side="left")
-        ttk.Button(b0, text="Ninguno", style="Gris.TButton", command=lambda: self._todos(False)).pack(side="left",
+        Boton(b0, text="Todos", command=lambda: self._todos(True)).pack(side="left")
+        Boton(b0, text="Ninguno", command=lambda: self._todos(False)).pack(side="left",
                                                                                                     padx=6)
         b = tk.Frame(f, background=TARJETA)
         b.pack(fill="x", pady=(16, 0))
-        ttk.Button(b, text="Cancelar", style="Gris.TButton", command=self.destroy).pack(side="right")
-        ttk.Button(b, text="Generar PDF", style="Verde.TButton", command=self._ok).pack(side="right", padx=8)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right")
+        Boton(b, text="Generar PDF", command=self._ok, tipo="Principal").pack(side="right", padx=8)
         self.bind("<Escape>", lambda _e: self.destroy())
         _centrar(self, parent)
         self.grab_set()
@@ -377,8 +540,8 @@ class DialogoVarios(tk.Toplevel):
             self.vars.append(v)
         b = ttk.Frame(self, padding=12)
         b.pack(fill="x")
-        ttk.Button(b, text="Aceptar", command=self._ok).pack(side="right", padx=4)
-        ttk.Button(b, text="Cancelar", command=self.destroy).pack(side="right")
+        Boton(b, text="Aceptar", command=self._ok, tipo="Principal").pack(side="right", padx=4)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right")
         _centrar(self, parent)
         self.grab_set()
         self.wait_window()
@@ -416,8 +579,8 @@ class DialogoFila(tk.Toplevel):
             self.vars[k] = var
         b = ttk.Frame(self, padding=(12, 0, 12, 12))
         b.pack(fill="x")
-        ttk.Button(b, text="Aceptar", command=self._ok).pack(side="right", padx=4)
-        ttk.Button(b, text="Cancelar", command=self.destroy).pack(side="right")
+        Boton(b, text="Aceptar", command=self._ok, tipo="Principal").pack(side="right", padx=4)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right")
         _centrar(self, parent)
         self.grab_set()
         self.wait_window()
@@ -458,12 +621,12 @@ class EditorTabla(tk.Toplevel):
         super().__init__(parent)
         self.title(f"{TITULO} · {titulo}")
         self.transient(parent)
-        self.geometry("1100x560")
+        self.geometry(f"{px(1100)}x{px(560)}")
         self.columnas = columnas
         self.filas = [dict(f) for f in filas]
         self.al_guardar = al_guardar
         if nota:
-            ttk.Label(self, text=nota, wraplength=1000, foreground="#595959", padding=(10, 8, 10, 0)).pack(anchor="w")
+            ttk.Label(self, text=nota, wraplength=1000, foreground=SUAVE, padding=(10, 8, 10, 0)).pack(anchor="w")
         marco, self.tv = tabla(self, [(k, t, a, "w") for k, t, _, a in columnas], height=18)
         marco.pack(fill="both", expand=True, padx=10, pady=8)
         self.tv.bind("<Double-1>", lambda _e: self.editar())
@@ -471,9 +634,9 @@ class EditorTabla(tk.Toplevel):
         b.pack(fill="x")
         for txt, cmd in (("Agregar", self.agregar), ("Editar", self.editar), ("Eliminar", self.eliminar),
                          ("Subir", lambda: self.mover(-1)), ("Bajar", lambda: self.mover(1))):
-            ttk.Button(b, text=txt, command=cmd).pack(side="left", padx=2)
-        ttk.Button(b, text="Guardar", style="Accion.TButton", command=self.guardar).pack(side="right", padx=2)
-        ttk.Button(b, text="Cancelar", command=self.destroy).pack(side="right", padx=2)
+            Boton(b, text=txt, command=cmd, tipo="Peligro" if txt == "Eliminar" else "Secundario").pack(side="left", padx=2)
+        Boton(b, text="Guardar", command=self.guardar, tipo="Principal").pack(side="right", padx=2)
+        Boton(b, text="Cancelar", command=self.destroy).pack(side="right", padx=2)
         self.refrescar()
         _centrar(self, parent)
         self.grab_set()
@@ -526,31 +689,54 @@ class EditorTabla(tk.Toplevel):
 
 
 class Desplazable(ttk.Frame):
-    """Marco con desplazamiento vertical y horizontal."""
+    """Página con desplazamiento; la rueda del mouse avanza de forma gradual."""
 
     def __init__(self, parent, ancho_min=1080):
         super().__init__(parent, style="Pagina.TFrame")
-        self.canvas = tk.Canvas(self, highlightthickness=0, background=FONDO)
-        sy = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        sx = ttk.Scrollbar(self, orient="horizontal", command=self.canvas.xview)
-        self.interior = ttk.Frame(self.canvas, style="Pagina.TFrame", padding=10)
+        ancho_min = px(ancho_min)
+        self.canvas = tk.Canvas(self, highlightthickness=0, background=FONDO, yscrollincrement=1)
+        sy = ttk.Scrollbar(self, orient="vertical", command=self._barra, style="Pagina.Vertical.TScrollbar")
+        sx = Barra(self, orient="horizontal", command=self.canvas.xview, style="Pagina.Horizontal.TScrollbar")
+        self.interior = ttk.Frame(self.canvas, style="Pagina.TFrame", padding=12)
         self.interior.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self._win = self.canvas.create_window((0, 0), window=self.interior, anchor="nw")
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
-            self._win, width=max(e.width, ancho_min)))
+            self._win, width=str(max(e.width, ancho_min))))
         self.canvas.configure(yscrollcommand=sy.set, xscrollcommand=sx.set)
         self.canvas.grid(row=0, column=0, sticky="nsew")
         sy.grid(row=0, column=1, sticky="ns")
-        sx.grid(row=1, column=0, sticky="ew")
+        sx.colocar(row=1, column=0, sticky="ew")
         self.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
+        self._pend, self._tarea = 0.0, None
         self.canvas.bind("<Enter>", lambda _e: self.canvas.bind_all("<MouseWheel>", self._rueda))
         self.canvas.bind("<Leave>", lambda _e: self.canvas.unbind_all("<MouseWheel>"))
 
+    def _barra(self, *a):
+        self._pend = 0.0
+        self.canvas.yview(*a)
+
     def _rueda(self, e):
-        d = e.delta
-        paso = -d if abs(d) < 120 else int(-d / 120)   # en Mac el trackpad entrega valores pequeños
-        self.canvas.yview_scroll(paso, "units")
+        w = e.widget
+        if isinstance(w, ttk.Treeview) and w.yview() != (0.0, 1.0):
+            return                                  # la tabla tiene su propio desplazamiento
+        muesca = e.delta / 120 if abs(e.delta) >= 120 else e.delta / 12   # el trackpad entrega valores pequeños
+        self._pend -= muesca * px(90)
+        if self._tarea is None:
+            self._deslizar()
+
+    def _deslizar(self):
+        self._tarea = None
+        paso = self._pend * 0.28
+        if abs(self._pend) < 1:
+            self._pend = 0.0
+            return
+        n = int(paso) or (1 if paso > 0 else -1)
+        antes = self.canvas.canvasy(0)
+        self.canvas.yview_scroll(n, "units")
+        self._pend = 0.0 if self.canvas.canvasy(0) == antes else self._pend - n   # tope arriba o abajo
+        if self._pend:
+            self._tarea = self.after(12, self._deslizar)
 
 
 def _centrar(win, parent):

@@ -489,3 +489,40 @@ def test_tbo_stock_bodega(tmp_path):
     assert openpyxl.load_workbook(tmp_path / "t.xlsx")["Consolidado"]["J6"].value == "Faltante"
     exportar_tbo_pdf(res, str(tmp_path / "t.pdf"), "u", d["fuente"])
     assert (tmp_path / "t.pdf").read_bytes()[:4] == b"%PDF"
+
+
+def test_escala_de_pantalla(monkeypatch):
+    from planificacion_pm import escala
+    monkeypatch.setattr(escala, "FACTOR", 1.5)
+    assert escala.px(20) == 30 and escala._escalar((4, 0, "3")) == (6, 0, "3")
+    monkeypatch.setattr(escala, "FACTOR", 1.0)
+    assert escala.px(7) == 7
+
+
+def test_bordes_suavizados():
+    from planificacion_pm import tema
+    chico = tema.redondeado(20, 20, 8, "#FFFFFF", "#000000", "#FF0000")
+    grande = tema.ampliar(chico, 9, 300, 120)
+    assert grande.size == (300, 120)
+    caja = (0, 0, 9, 9)
+    assert grande.crop(caja).tobytes() == chico.crop(caja).tobytes()          # las esquinas no se deforman
+    assert grande.getpixel((150, 60)) == (255, 255, 255)
+    assert len({chico.getpixel((x, 2)) for x in range(9)}) > 3                 # hay tonos intermedios (sin escalones)
+
+
+def test_titulos_de_seccion():
+    from planificacion_pm.widgets import titulo_normal
+    assert titulo_normal("2. COMPRA DEL PERÍODO 01-12-2026 · FLOTA COMPLETA (litros)") == \
+        "2. Compra del período 01-12-2026 · flota completa (litros)"
+    assert titulo_normal("KIT DE MANTENIMIENTO · PM 250 · DR412i") == "Kit de mantenimiento · PM 250 · DR412i"
+
+
+@pytest.mark.parametrize("factor", ["1", "1.5"])
+def test_ventana_no_se_congela(tmp_path, factor):
+    """Abre y redimensiona la app real: un ciclo de reacomodo la dejaría pegada."""
+    import subprocess
+    r = subprocess.run([sys.executable, str(Path(__file__).with_name("captura.py")), str(tmp_path), factor],
+                       capture_output=True, text=True, timeout=90)
+    if r.returncode == 3:
+        pytest.skip("sin pantalla")
+    assert r.returncode == 0 and "ok escala" in r.stdout, r.stdout + r.stderr

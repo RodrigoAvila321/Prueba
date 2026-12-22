@@ -16,11 +16,13 @@ from . import TITULO, __version__, actualizar, carta, exportar, reporte_horas, r
 from . import tbo_analisis as ta
 from .acciones import Acciones
 from .db import PARAMS_DEF, Repositorio
+from .escala import activar, declarar_nitidez, px
 from .importar import extraer_hoja, importar_libro
 from .motor import PRECIOS_DEFECTO, Motor
 from .util import es_num, fmt_fecha, fmt_fechahora, fmt_num, fmt_pct, fmt_tipo, parse_num
 from .widgets import (AZUL, NARANJA, ROJO, VERDE, Desplazable, DialogoFila, DialogoTexto, DialogoVarios,
-                      EditorTabla, DialogoEquipos, DialogoResumen, FranjaSeguridad, Medidor, Seccion, Tarjeta, VidaAceites, llenar, tabla)
+                      EditorTabla, DialogoEquipos, DialogoResumen, Medidor, Seccion, Tarjeta, VidaAceites, Boton, ajustar_textos,
+                      llenar, tabla)
 
 NOMBRE_DB = "PlanificacionPM_datos.db"
 ES_WINDOWS = sys.platform.startswith("win")
@@ -111,13 +113,17 @@ class UITk:
 
 
 class App(tk.Tk):
-    def __init__(self, ruta_db: Path | None = None, hoy: dt.date | None = None, carga: bool = True):
+    def __init__(self, ruta_db: Path | None = None, hoy: dt.date | None = None, carga: bool = True,
+                 escala: float | None = None):
+        declarar_nitidez()
         super().__init__()
         self.withdraw()
+        activar(self, escala)
         self.title(f"{TITULO} · Mantención preventiva de equipos de perforación (v{__version__})"
                    + ("  ·  versión de muestra" if ES_MUESTRA else ""))
-        self.geometry("1440x880")
-        self.minsize(1000, 640)
+        ancho, alto = min(px(1440), self.winfo_screenwidth()), min(px(880), self.winfo_screenheight() - px(70))
+        self.geometry(f"{ancho}x{alto}")
+        self.minsize(min(px(1000), ancho), min(px(640), alto))
         self._estilos()
         self.splash = None
         if carga:
@@ -182,8 +188,9 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
-    def _boton(self, parent, texto, cmd, color="Azul", **kw):
-        return ttk.Button(parent, text=texto, command=cmd, style=f"{color}.TButton", **kw)
+    def _boton(self, parent, texto, cmd, tipo="Secundario", **kw):
+        """tipo: «Principal» (la acción de la sección), «Secundario» o «Peligro» (elimina o reemplaza datos)."""
+        return Boton(parent, texto, cmd, tipo, **kw)
 
     ICONOS_SECCION = (("PERÍODO", "calendario"), ("PLAZO", "calendario"), ("SEMANA", "calendario"),
                       ("COMPRA", "litros"), ("ACEITES DEL", "litros"), ("MODELO DE FLOTA", "litros"),
@@ -369,22 +376,19 @@ class App(tk.Tk):
         lat.pack(side="left", fill="y")
         lat.pack_propagate(False)
         marca = tk.Frame(lat, background=tema.NAVY)
-        marca.pack(fill="x", padx=16, pady=(18, 6))
-        self._logo_lat = tema.icono(self, "logo", 44)
+        marca.pack(fill="x", padx=18, pady=(22, 20))
+        self._logo_lat = tema.icono(self, "logo", 40)
         tk.Label(marca, image=self._logo_lat, background=tema.NAVY).pack(side="left")
-        tk.Label(marca, text="Mantención\nPreventiva", justify="left", background=tema.NAVY, foreground="#FFFFFF",
-                 font=(tema.FUENTE, 13, "bold")).pack(side="left", padx=10)
-        tk.Label(lat, text="EQUIPOS DE PERFORACIÓN", background=tema.NAVY, foreground=tema.ACENTO,
-                 font=(tema.FUENTE, 8, "bold")).pack(anchor="w", padx=18, pady=(0, 6))
-        FranjaSeguridad(lat, 6).pack(fill="x", pady=(4, 12))
+        tk.Label(marca, text="Mantención\npreventiva", justify="left", background=tema.NAVY, foreground="#FFFFFF",
+                 font=(tema.FUENTE, 12, "bold")).pack(side="left", padx=(12, 0))
         self._items = {}
         for nombre, ic, etiqueta in self.PAGINAS:
             self._items[nombre] = self._item_lateral(lat, nombre, ic, etiqueta)
         tk.Label(lat, text=f"v{__version__}  ·  " + ("versión de muestra" if ES_MUESTRA else "datos locales"),
                  background=tema.NAVY, foreground="#7F8DA3",
                  font=(tema.FUENTE, 8)).pack(side="bottom", anchor="w", padx=18, pady=12)
-        self.lbl_nueva = tk.Label(lat, text="", background=tema.ACENTO, foreground="#FFFFFF", cursor="hand2",
-                                  font=(tema.FUENTE, 9, "bold"), padx=10, pady=8, justify="left", wraplength=190)
+        self.lbl_nueva = tk.Label(lat, text="", background=tema.PRINCIPAL, foreground="#FFFFFF", cursor="hand2",
+                                  font=(tema.FUENTE, 9, "bold"), padx=12, pady=10, justify="left", wraplength=190)
         self.lbl_nueva.bind("<Button-1>", lambda _e: self._buscar_actualizacion())
 
         # ---- zona principal
@@ -392,36 +396,36 @@ class App(tk.Tk):
         cuerpo.pack(side="left", fill="both", expand=True)
         cab = tk.Frame(cuerpo, background=tema.TARJETA)
         cab.pack(fill="x")
-        izq = tk.Frame(cab, background=tema.TARJETA)
-        izq.pack(side="left", padx=18, pady=10)
-        self.lbl_pagina = tk.Label(izq, text="", background=tema.TARJETA, foreground=tema.NAVY,
-                                   font=(tema.FUENTE, 16, "bold"))
-        self.lbl_pagina.pack(anchor="w")
-        tk.Label(izq, text="Planificación de mantención preventiva · equipos de perforación", background=tema.TARJETA,
-                 foreground=tema.SUAVE, font=(tema.FUENTE, 9)).pack(anchor="w")
         der = tk.Frame(cab, background=tema.TARJETA)
-        der.pack(side="right", padx=18, pady=10)
-        caja = tk.Frame(der, background="#F1F4F8", padx=10, pady=4)
-        caja.pack(side="left", padx=(0, 10))
-        self._ic_camion = tema.icono(self, "camion", 22, tema.NAVY)
-        tk.Label(caja, image=self._ic_camion, background="#F1F4F8").pack(side="left", padx=(0, 6))
-        tk.Label(caja, text="EQUIPO", background="#F1F4F8", foreground=tema.SUAVE, font=(tema.FUENTE, 8, "bold")
-                 ).pack(side="left", padx=(0, 6))
+        der.pack(side="right", padx=24, pady=14)
+        caja = tk.Frame(der, background=tema.TARJETA)
+        caja.pack(side="left", padx=(0, 14))
+        self._ic_camion = tema.icono(self, "camion", 20, "#6C7C91")
+        tk.Label(caja, image=self._ic_camion, background=tema.TARJETA).pack(side="left", padx=(0, 8))
+        tk.Label(caja, text="Equipo", background=tema.TARJETA, foreground=tema.SUAVE, font=(tema.FUENTE, 10)
+                 ).pack(side="left", padx=(0, 8))
         self.cb_eq = ttk.Combobox(caja, textvariable=self.var_eq, values=self.m.lista_equipos(), width=6,
-                                  state="readonly", font=(tema.FUENTE, 14, "bold"))
+                                  state="readonly", font=(tema.FUENTE, 13, "bold"))
         self.cb_eq.pack(side="left")
         self.cb_eq.bind("<<ComboboxSelected>>", lambda _e: self._cambio_equipo())
         info = tk.Frame(der, background=tema.TARJETA)
-        info.pack(side="left", padx=(4, 14))
+        info.pack(side="left", padx=(0, 20))
         self.lbl_modelo = tk.Label(info, text="", background=tema.TARJETA, foreground=tema.NAVY,
                                    font=(tema.FUENTE, 10, "bold"))
         self.lbl_modelo.pack(anchor="w")
         self.lbl_horo = tk.Label(info, text="", background=tema.TARJETA, foreground=tema.SUAVE, font=(tema.FUENTE, 9))
         self.lbl_horo.pack(anchor="w")
-        self._boton(der, "⟳  Actualizar horómetro", self._actualizar_horo, "Naranja").pack(side="left")
-        FranjaSeguridad(cuerpo, 7).pack(fill="x")
-        self.lbl_alerta = tk.Label(cuerpo, text="", background="#FDECEC", foreground="#A12A2A",
-                                   font=(tema.FUENTE, 10, "bold"), anchor="w", padx=18, pady=6)
+        self._boton(der, "⟳  Actualizar horómetro", self._actualizar_horo).pack(side="left")
+        izq = tk.Frame(cab, background=tema.TARJETA)
+        izq.pack(side="left", padx=24, pady=14)
+        self.lbl_pagina = tk.Label(izq, text="", background=tema.TARJETA, foreground=tema.NAVY,
+                                   font=(tema.FUENTE, 16, "bold"))
+        self.lbl_pagina.pack(anchor="w")
+        tk.Label(izq, text="Equipos de perforación", background=tema.TARJETA,
+                 foreground=tema.SUAVE, font=(tema.FUENTE, 9)).pack(anchor="w")
+        tk.Frame(cuerpo, height=1, background=tema.BORDE).pack(fill="x")
+        self.lbl_alerta = tk.Label(cuerpo, text="", background=tema.EST_ROJO[0], foreground=tema.EST_ROJO[1],
+                                   font=(tema.FUENTE, 10), anchor="w", padx=24, pady=8)
 
         self.nb = ttk.Notebook(cuerpo, style="Oculto.TNotebook")
         self.nb.pack(fill="both", expand=True)
@@ -441,8 +445,9 @@ class App(tk.Tk):
             if nombre in self.DESPLAZABLES:
                 fns[nombre](f)
             else:
-                tarjeta = ttk.Frame(f, style="Card.TFrame", padding=16)
-                tarjeta.pack(fill="both", expand=True, padx=12, pady=12)
+                tarjeta = ttk.Frame(f, style="Card.TFrame", padding=22)
+                tarjeta.pack(fill="both", expand=True, padx=18, pady=18)
+                ajustar_textos(tarjeta, 44)
                 fns[nombre](tarjeta)
         self.nb.bind("<<NotebookTabChanged>>", lambda _e: self._marcar_lateral())
         self._marcar_lateral()
@@ -450,12 +455,12 @@ class App(tk.Tk):
     def _item_lateral(self, lat, nombre, ic, etiqueta):
         fila = tk.Frame(lat, background=tema.NAVY, cursor="hand2")
         fila.pack(fill="x")
-        franja = tk.Frame(fila, width=4, background=tema.NAVY)
+        franja = tk.Frame(fila, width=3, background=tema.NAVY)
         franja.pack(side="left", fill="y")
-        img_n = tema.icono(self, ic, 18, "#9FB0C6")
-        img_a = tema.icono(self, ic, 18, tema.ACENTO)
+        img_n = tema.icono(self, ic, 18, "#8FA1B8")
+        img_a = tema.icono(self, ic, 18, "#FFFFFF")
         li = tk.Label(fila, image=img_n, background=tema.NAVY)
-        li.pack(side="left", padx=(14, 10), pady=9)
+        li.pack(side="left", padx=(17, 12), pady=9)
         lt = tk.Label(fila, text=etiqueta, background=tema.NAVY, foreground="#C5D0DE", font=(tema.FUENTE, 10),
                       anchor="w")
         lt.pack(side="left", fill="x", expand=True)
@@ -465,10 +470,17 @@ class App(tk.Tk):
             self.nb.select(self.tabs[nombre])
 
         def sobre(on):
-            if self.nb.select() != str(self.tabs[nombre]):
-                bg = tema.NAVY_HOVER if on else tema.NAVY
-                for w in (fila, li, lt):
-                    w.configure(background=bg)
+            if item.get("tarea"):
+                self.after_cancel(item["tarea"])
+            item["tarea"] = None
+            if self.nb.select() == str(self.tabs[nombre]):
+                return
+            item["luz"] = max(0, min(5, item.get("luz", 0) + (1 if on else -1)))
+            bg = tema.mezclar(tema.NAVY, tema.NAVY_HOVER, item["luz"] / 5)
+            for w in (fila, li, lt):
+                w.configure(background=bg)
+            if 0 < item["luz"] < 5:
+                item["tarea"] = self.after(16, lambda: sobre(on))
         for w in (fila, li, lt):
             w.bind("<Button-1>", ir)
             w.bind("<Enter>", lambda _e: sobre(True))
@@ -479,6 +491,7 @@ class App(tk.Tk):
         actual = self.nb.select()
         for nombre, it in self._items.items():
             activo = actual == str(self.tabs[nombre])
+            it["luz"] = 0
             bg = tema.NAVY2 if activo else tema.NAVY
             for w in (it["fila"], it["li"], it["lt"]):
                 w.configure(background=bg)
@@ -491,7 +504,7 @@ class App(tk.Tk):
 
     # ---------------------------------------------------------------- PANEL
     def _tab_panel(self, tab):
-        d = Desplazable(tab)
+        d = Desplazable(tab, ancho_min=1000)
         d.pack(fill="both", expand=True)
         p = d.interior
         # PM ACTUAL
@@ -499,28 +512,28 @@ class App(tk.Tk):
         s1.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         self.t = {}
         self.medidor = Medidor(s1, 176)
-        self.medidor.grid(row=0, column=0, rowspan=3, padx=(0, 10), sticky="n")
+        self.medidor.grid(row=0, column=0, rowspan=4, padx=(0, 16), sticky="n")
         for i, (k, tit) in enumerate((("pm", "PM actual (pendiente)"), ("est_prog", "Estado de programación"),
                                       ("obj", "Horómetro objetivo"), ("venc", "Vencimiento proyectado"),
                                       ("fprog", "Fecha programada"), ("cumpl", "Cumplimiento última PM"),
                                       ("fsug", "Fecha sugerida para programar"))):
             t = Tarjeta(s1, tit, 15)
-            t.grid(row=i // 3, column=1 + i % 3, sticky="nsew", padx=3, pady=3)
+            t.grid(row=i // 2, column=1 + i % 2, sticky="nsew", padx=4, pady=4)
             self.t[k] = t
-        for c in range(1, 4):
+        for c in range(1, 3):
             s1.columnconfigure(c, weight=1, uniform="pm")
         self.lbl_detalle = ttk.Label(s1, text="", wraplength=560, style="Nota.TLabel")
-        self.lbl_detalle.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 6))
+        self.lbl_detalle.grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 6))
         fp = ttk.Frame(s1)
-        fp.grid(row=4, column=0, columnspan=4, sticky="w")
-        ttk.Label(fp, text="Asignar fecha programada (dd-mm-aaaa):").pack(side="left")
+        fp.grid(row=5, column=0, columnspan=3, sticky="w")
+        ttk.Label(fp, text="Programar para (dd-mm-aaaa):").pack(side="left")
         self.var_fprog = tk.StringVar()
         ttk.Entry(fp, textvariable=self.var_fprog, width=12).pack(side="left", padx=6)
-        self._boton(fp, "Programar PM", self._programar).pack(side="left")
+        self._boton(fp, "Programar PM", self._programar, "Principal").pack(side="left")
         self.lbl_nota_prog = ttk.Label(s1, text="", style="Nota.TLabel", wraplength=430)
-        self.lbl_nota_prog.grid(row=5, column=0, columnspan=4, sticky="w", pady=(4, 0))
-        self._boton(s1, "Reporte horas a PM (PDF)", self._reporte_horas, "Naranja").grid(
-            row=6, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        self.lbl_nota_prog.grid(row=6, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self._boton(s1, "Reporte horas a PM (PDF)", self._reporte_horas).grid(
+            row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         # ESTADO DE MANTENCIÓN
         s2 = self._seccion(p, "ESTADO DE MANTENCIÓN", "panel")
@@ -532,7 +545,7 @@ class App(tk.Tk):
                                       ("post_horo", "Horómetro próxima PM"), ("post_fecha", "Fecha estimada"),
                                       ("semana", "Semana actual"))):
             t = Tarjeta(s2, tit, 16)
-            t.grid(row=i // 3, column=i % 3, sticky="nsew", padx=3, pady=3)
+            t.grid(row=i // 3, column=i % 3, sticky="nsew", padx=4, pady=4)
             self.t[k] = t
         for c in range(3):
             s2.columnconfigure(c, weight=1, uniform="em")
@@ -545,8 +558,8 @@ class App(tk.Tk):
         self.vida.pack(fill="both", expand=True)
         b = ttk.Frame(s3)
         b.pack(fill="x", pady=(6, 0))
-        self._boton(b, "Cambio de aceite", self._cambio_aceite, "Naranja").pack(side="left")
-        self._boton(b, "Actualizar solicitud de aceites", self._solicitud, "Verde").pack(side="left", padx=6)
+        self._boton(b, "Cambio de aceite", self._cambio_aceite, "Principal").pack(side="left")
+        self._boton(b, "Actualizar solicitud de aceites", self._solicitud).pack(side="left", padx=6)
 
         # AVANCE DE HORÓMETRO PROYECTADO
         s4 = self._seccion(p, "AVANCE DE HORÓMETRO PROYECTADO", "proyeccion")
@@ -585,9 +598,9 @@ class App(tk.Tk):
         ttk.Entry(s5, textvariable=self.var_obs, width=36).grid(row=3, column=1, columnspan=2, sticky="w", pady=2)
         b = ttk.Frame(s5)
         b.grid(row=4, column=0, columnspan=3, sticky="w", pady=(8, 0))
-        self._boton(b, "Dar ejecutada", self._dar_ejecutada, "Verde").pack(side="left")
-        self._boton(b, "Limpiar formulario", self._restaurar_form, "Gris").pack(side="left", padx=6)
-        self._boton(b, "Eliminar última PM", self._eliminar, "Rojo").pack(side="left")
+        self._boton(b, "Dar ejecutada", self._dar_ejecutada, "Principal").pack(side="left")
+        self._boton(b, "Limpiar formulario", self._restaurar_form).pack(side="left", padx=6)
+        self._boton(b, "Eliminar última PM", self._eliminar, "Peligro").pack(side="left")
         ttk.Label(s5, text="Valores propuestos automáticamente: modifíquelos solo si la PM real difiere. «Dar "
                            "ejecutada» registra la PM y confirma aceite por aceite. «Eliminar última PM» deshace el "
                            "último registro del equipo.", style="Nota.TLabel", wraplength=480
@@ -600,7 +613,7 @@ class App(tk.Tk):
                                     ("h", "Horómetro", 80, "center"), ("i", "Horas intervalo", 95, "center"),
                                     ("p", "Programada", 90, "center")], height=6)
         m.pack(fill="both", expand=True)
-        self._boton(s6, "Resumen de PM (PDF)", self._resumen_pm, "Naranja").pack(anchor="w", pady=(8, 0))
+        self._boton(s6, "Resumen de PM (PDF)", self._resumen_pm).pack(anchor="w", pady=(8, 0))
 
         # KIT + PROYECCIÓN 6 MESES
         s7 = self._seccion(p, "KIT DE MANTENIMIENTO", "kit")
@@ -613,7 +626,7 @@ class App(tk.Tk):
                                     ("u", "Ubicación", 90, "center"), ("k", "Comentario", 300, "w")], height=14)
         m.pack(fill="both", expand=True)
 
-        s8 = self._seccion(p, "PROYECCIÓN 6 MESES (resumen · detalle en la pestaña Proyección)", "calendario")
+        s8 = self._seccion(p, "PROYECCIÓN A 6 MESES (resumen)", "calendario")
         s8.grid(row=4, column=0, sticky="nsew", padx=4, pady=4)
         self.s8 = s8
         m, self.tv_6m = tabla(s8, [("m", "Mes", 120, "w"), ("a", "PM 250", 70, "center"), ("b", "PM 500", 70, "center"),
@@ -623,7 +636,7 @@ class App(tk.Tk):
         for c in range(2):
             p.columnconfigure(c, weight=1, uniform="panel")
         for w in p.grid_slaves():
-            w.grid_configure(padx=6, pady=6)
+            w.grid_configure(padx=8, pady=8)
 
     def _restaurar_form(self):
         e = self.m.estado(self.eq)
@@ -657,7 +670,7 @@ class App(tk.Tk):
             self.lbl_alerta.pack(fill="x", before=self.nb)
         else:
             self.lbl_alerta.pack_forget()
-        col_g = {"Vencida": ROJO, "Próxima": "#E0A100", "En plazo": VERDE}.get(e["estado"], "#9AA6B2")
+        col_g = {"Vencida": ROJO, "Próxima": tema.AMBAR, "En plazo": VERDE}.get(e["estado"], tema.NEUTRO)
         intervalo = float(m.p["intervalo"])
         if hay:
             grande = f"{fmt_num(e['rest'])} h" if e["rest"] > 0 else "VENCIDA"
@@ -679,7 +692,7 @@ class App(tk.Tk):
                            titulo="Fecha sugerida para programar" if not hay else
                            f"Fecha sugerida ({e['margen_dias']} {'día' if e['margen_dias'] == 1 else 'días'} antes)")
         self.lbl_detalle.configure(text=e["detalle_prog"])
-        self.lbl_nota_prog.configure(text="Fecha vacía + «Programar PM» = anular la programación vigente.  ·  "
+        self.lbl_nota_prog.configure(text="Fecha vacía + «Programar PM» = anular la programación vigente.\n"
                                           f"Margen de seguridad: {fmt_pct(m.p['margen_prog'])} de los días restantes.")
         col_est = {"Vencida": ROJO, "Próxima": NARANJA, "En plazo": VERDE}.get(e["estado"], AZUL)
         self.t["ult"].set(f"PM {fmt_tipo(e['ult_tipo'])}" if hay else "Sin registros")
@@ -696,7 +709,7 @@ class App(tk.Tk):
         self.t["post_fecha"].set(e["fecha_post"] if hay and lect else "-")
         self.t["semana"].set(f"S{m.hoy.isocalendar()[1]:02d}")
         # Aceites
-        self.s3.configure(text=f"CONTROL DE ACEITES · MODELO {e['modelo']} (horas desde el último cambio)")
+        self.s3.configure(text=f"CONTROL DE ACEITES · MODELO {e['modelo']}")
         self.vida.dibujar(m.control_aceites(eq))
         # Avance
         self.s4.configure(text=f"AVANCE DE HORÓMETRO PROYECTADO · EQUIPO {eq}   (cálculos con avance real + "
@@ -873,7 +886,7 @@ class App(tk.Tk):
         return f, cb
 
     def _tab_historial(self, tab):
-        ttk.Label(tab, text="HISTORIAL DE MANTENCIONES PREVENTIVAS EJECUTADAS", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Mantenciones preventivas ejecutadas", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Registros generados con «Dar ejecutada» y eliminables con «Eliminar última PM» del Panel. "
                             "Doble clic para editar una fila (las posiciones de ciclo se recalculan solas).",
                   style="Nota.TLabel").pack(anchor="w")
@@ -883,12 +896,12 @@ class App(tk.Tk):
         f, self.cb_fh = self._barra_filtro(barra, self.var_fh, self._refrescar_historial)
         f.pack(side="left")
         self._boton(barra, "Editar fila", self._editar_hist).pack(side="left", padx=6)
-        self._boton(barra, "Reparar claves", lambda: (self.acc.reparar_claves(), self.refrescar()), "Gris"
+        self._boton(barra, "Reparar claves", lambda: (self.acc.reparar_claves(), self.refrescar())
                     ).pack(side="left")
-        self._boton(barra, "Corregir fechas futuras", lambda: (self.acc.corregir_fechas_futuras(), self.refrescar()),
-                    "Gris").pack(side="left", padx=6)
-        self._boton(barra, "Exportar tabla a Excel", self._exportar_hist, "Verde").pack(side="left")
-        self._boton(barra, "Resumen de PM (PDF)", self._resumen_pm, "Naranja").pack(side="left", padx=6)
+        self._boton(barra, "Corregir fechas futuras", lambda: (self.acc.corregir_fechas_futuras(), self.refrescar())
+                    ).pack(side="left", padx=6)
+        self._boton(barra, "Exportar tabla a Excel", self._exportar_hist).pack(side="left")
+        self._boton(barra, "Resumen de PM (PDF)", self._resumen_pm).pack(side="left", padx=6)
         self.lbl_nh = ttk.Label(barra, text="", style="Nota.TLabel")
         self.lbl_nh.pack(side="right")
         m, self.tv_h = tabla(tab, self.COLS_HIST, height=25)
@@ -969,7 +982,7 @@ class App(tk.Tk):
                ("horas_ac", "Horas acumuladas al cambio", 170, "center")]
 
     def _tab_aceites(self, tab):
-        ttk.Label(tab, text="REGISTRO DE CAMBIOS DE ACEITE", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Registro de cambios de aceite", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Se registra con «Dar ejecutada» o «Cambio de aceite» y se borra con «Eliminar última PM». "
                             "«No cambiado» = correspondía pero aún no se ha cambiado.", style="Nota.TLabel").pack(anchor="w")
         barra = ttk.Frame(tab)
@@ -979,8 +992,8 @@ class App(tk.Tk):
         f.pack(side="left")
         self._boton(barra, "Editar fila", self._editar_ac).pack(side="left", padx=6)
         self._boton(barra, "Recalcular horas acumuladas",
-                    lambda: (self.acc.recalcular_horas_aceites(), self.refrescar()), "Gris").pack(side="left")
-        self._boton(barra, "Exportar tabla a Excel", self._exportar_ac, "Verde").pack(side="left", padx=6)
+                    lambda: (self.acc.recalcular_horas_aceites(), self.refrescar())).pack(side="left")
+        self._boton(barra, "Exportar tabla a Excel", self._exportar_ac).pack(side="left", padx=6)
         self.lbl_na = ttk.Label(barra, text="", style="Nota.TLabel")
         self.lbl_na.pack(side="right")
         m, self.tv_a = tabla(tab, self.COLS_AC, height=25)
@@ -1040,7 +1053,7 @@ class App(tk.Tk):
 
     def _refrescar_proyeccion(self):
         eq = self.eq
-        self.lbl_proy_tit.configure(text=f"PROYECCIÓN DE PM A 6 MESES · EQUIPO {eq}")
+        self.lbl_proy_tit.configure(text=f"Proyección de PM a 6 meses · equipo {eq}")
         r = self.m.resumen_meses(eq, 6)
         self.tv_pm.heading("d", text=f"PM {r['tipos'][-1]}")
         filas = [[f["mes"].strftime("%m-%Y"), *f["cuenta"], f["total"], f["detalle"]] for f in r["filas"]]
@@ -1058,23 +1071,24 @@ class App(tk.Tk):
         p = d.interior
         s1 = self._seccion(p, "1. PERÍODO A PROYECTAR")
         s1.pack(fill="x", pady=6, padx=6)
+        s1.columnconfigure(6, weight=1)
         self.var_desde = tk.StringVar()
         self.var_hasta = tk.StringVar()
         ttk.Label(s1, text="Desde (dd-mm-aaaa)").grid(row=0, column=0, sticky="w")
         ttk.Entry(s1, textvariable=self.var_desde, width=12).grid(row=0, column=1, padx=4)
         ttk.Label(s1, text="Hasta (dd-mm-aaaa)").grid(row=1, column=0, sticky="w")
         ttk.Entry(s1, textvariable=self.var_hasta, width=12).grid(row=1, column=1, padx=4)
-        self._boton(s1, "Definir período", self._definir_periodo).grid(row=0, column=2, rowspan=2, padx=6)
-        self._boton(s1, "Exportar", self._exportar_compra, "Verde").grid(row=0, column=3, rowspan=2, padx=6)
-        self._boton(s1, "Aceites por semanas", lambda: self.nb.select(self.tabs["Aceites por semanas"]), "Naranja"
+        self._boton(s1, "Definir período", self._definir_periodo, "Principal").grid(row=0, column=2, rowspan=2, padx=6)
+        self._boton(s1, "Exportar", self._exportar_compra).grid(row=0, column=3, rowspan=2, padx=6)
+        self._boton(s1, "Aceites por semanas", lambda: self.nb.select(self.tabs["Aceites por semanas"])
                     ).grid(row=0, column=4, rowspan=2, padx=6)
-        self._boton(s1, "Kits a solicitar", lambda: self.nb.select(self.tabs["Kits a solicitar"]), "Morado"
+        self._boton(s1, "Kits a solicitar", lambda: self.nb.select(self.tabs["Kits a solicitar"])
                     ).grid(row=0, column=5, rowspan=2, padx=6)
         self.lbl_per = ttk.Label(s1, text="", style="Nota.TLabel", justify="left")
-        self.lbl_per.grid(row=0, column=6, rowspan=2, padx=12, sticky="w")
+        self.lbl_per.grid(row=2, column=0, columnspan=7, pady=(12, 0), sticky="w")
         ttk.Label(s1, text="«Desde» a partir del 01-01-2023 y «Hasta» como máximo hoy + 60 meses. El tramo anterior a "
                            "hoy suma las PM ejecutadas del Historial; desde hoy, las PM proyectadas.",
-                  style="Nota.TLabel").grid(row=2, column=0, columnspan=7, sticky="w", pady=(6, 0))
+                  style="Nota.TLabel", wraplength=1150).grid(row=3, column=0, columnspan=7, sticky="w", pady=(6, 0))
         self.s_pa2 = self._seccion(p, "2. COMPRA DEL PERÍODO")
         self.s_pa2.pack(fill="x", pady=6, padx=6)
         self.pa2_marco = ttk.Frame(self.s_pa2)
@@ -1215,25 +1229,25 @@ class App(tk.Tk):
         self.var_ant1 = tk.StringVar()
         self.var_ant2 = tk.StringVar()
         cajas = ttk.Frame(s1)
-        cajas.grid(row=0, column=0, rowspan=2, sticky="w")
+        cajas.grid(row=0, column=0, sticky="w")
         for col, (tit, campos) in enumerate((
                 ("① Proyección anterior (opcional)", (("Desde", self.var_ant1, 12), ("Hasta", self.var_ant2, 12))),
                 ("② Proyección actual", (("Fecha de inicio", self.var_sini, 12),)),
                 ("③ Semanas a proyectar", (("N° de semanas (1 a 52)", self.var_sn, 6),)))):
-            c = tk.Frame(cajas, background="#F4F7FA", highlightthickness=1, highlightbackground=tema.BORDE,
+            c = tk.Frame(cajas, background=tema.SUAVE_FONDO, highlightthickness=1, highlightbackground=tema.BORDE,
                          padx=12, pady=8)
             c.grid(row=0, column=col, sticky="nsw", padx=(0, 10))
-            tk.Label(c, text=tit, background="#F4F7FA", foreground=tema.NAVY, font=(tema.FUENTE, 9, "bold")
+            tk.Label(c, text=tit, background=tema.SUAVE_FONDO, foreground=tema.NAVY, font=(tema.FUENTE, 9, "bold")
                      ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
             for i, (lbl, var, ancho) in enumerate(campos, start=1):
-                tk.Label(c, text=lbl, background="#F4F7FA", foreground=tema.SUAVE).grid(row=i, column=0, sticky="w")
+                tk.Label(c, text=lbl, background=tema.SUAVE_FONDO, foreground=tema.SUAVE).grid(row=i, column=0, sticky="w")
                 ttk.Entry(c, textvariable=var, width=ancho).grid(row=i, column=1, sticky="w", padx=(8, 0), pady=2)
         b = ttk.Frame(s1)
-        b.grid(row=0, column=1, rowspan=2, sticky="w", padx=6)
-        self._boton(b, "Calcular", self._calcular_semanas).pack(side="left", padx=4)
-        self._boton(b, "Exportar", self._exportar_semanas, "Verde").pack(side="left", padx=4)
-        self._boton(b, "Kits a solicitar", lambda: self.nb.select(self.tabs["Kits a solicitar"]), "Morado"
-                    ).pack(side="left", padx=4)
+        b.grid(row=1, column=0, sticky="w", pady=(12, 0))
+        self._boton(b, "Calcular", self._calcular_semanas, "Principal").pack(side="left")
+        self._boton(b, "Exportar", self._exportar_semanas).pack(side="left", padx=8)
+        self._boton(b, "Kits a solicitar", lambda: self.nb.select(self.tabs["Kits a solicitar"])
+                    ).pack(side="left")
         self.lbl_sem = ttk.Label(s1, text="", style="Nota.TLabel")
         self.lbl_sem.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Label(s1, text="Fechas dd-mm-aaaa, desde el 01-01-2023. Hasta hoy se cuentan las PM ejecutadas (Historial); "
@@ -1248,11 +1262,11 @@ class App(tk.Tk):
                   ).grid(row=0, column=0, columnspan=6, sticky="w", pady=(0, 6))
         for j, h in enumerate(("N° parte", "Lubricante", "Stock en bodega (L)", "Solicitado pendiente (tarros)",
                                "En tránsito a faena (tarros)")):
-            tk.Label(si, text=h, background=tema.NAVY2, foreground="#FFFFFF", font=(tema.FUENTE, 9, "bold"),
-                     padx=8, pady=5, anchor="w").grid(row=1, column=j, sticky="ew")
+            tk.Label(si, text=h, background=tema.CABECERA, foreground=tema.CABECERA_TXT, font=(tema.FUENTE, 9, "bold"),
+                     padx=8, pady=8, anchor="w").grid(row=1, column=j, sticky="ew")
         self.vars_inv = {}
         for i, pt in enumerate(self.m.partes(), start=2):
-            bg = "#F5F8FB" if i % 2 else tema.TARJETA
+            bg = "#F9FAFC" if i % 2 else tema.TARJETA
             tk.Label(si, text=pt, background=bg, padx=8, anchor="w").grid(row=i, column=0, sticky="nsew")
             tk.Label(si, text=self.m.nombre_parte(pt), background=bg, padx=8, anchor="w").grid(row=i, column=1,
                                                                                                sticky="nsew")
@@ -1269,9 +1283,9 @@ class App(tk.Tk):
         ttk.Label(bi, text="Días que demora un pedido:").pack(side="left")
         self.var_dias_ped = tk.StringVar(value=str(self.m.dias_pedido()))
         ttk.Entry(bi, textvariable=self.var_dias_ped, width=5, justify="center").pack(side="left", padx=(6, 14))
-        self._boton(bi, "Calcular", self._calcular_semanas).pack(side="left")
-        self._boton(bi, "Exportar pedido", self._exportar_pedido, "Verde").pack(side="left", padx=(6, 0))
-        self._boton(bi, "Limpiar inventario", self._limpiar_inventario, "Gris").pack(side="left", padx=6)
+        self._boton(bi, "Calcular", self._calcular_semanas, "Principal").pack(side="left")
+        self._boton(bi, "Exportar pedido", self._exportar_pedido).pack(side="left", padx=(6, 0))
+        self._boton(bi, "Limpiar inventario", self._limpiar_inventario).pack(side="left", padx=6)
         self.lbl_inv = ttk.Label(bi, text="", style="Nota.TLabel")
         self.lbl_inv.pack(side="left", padx=10)
         self.s_sw2 = self._seccion(p, "2. QUÉ Y CUÁNDO PEDIR", "litros")
@@ -1281,7 +1295,7 @@ class App(tk.Tk):
         self.sw2_marco = ttk.Frame(self.s_sw2)
         self.sw2_marco.pack(fill="x")
         self.lbl_sw2_det = tk.Label(self.s_sw2, text="Haga clic en un aceite para ver el detalle del cálculo.",
-                                    background="#F1F4F8", foreground=tema.NAVY, font=(tema.FUENTE, 10), anchor="w",
+                                    background=tema.SUAVE_FONDO, foreground=tema.NAVY, font=(tema.FUENTE, 10), anchor="w",
                                     justify="left", wraplength=1100, padx=12, pady=10)
         self.lbl_sw2_det.pack(fill="x", pady=(8, 0))
         s3 = self._seccion(p, "3. SEMANA A SEMANA (litros sin margen · PM de cada equipo en la semana; «(ejec.)» = "
@@ -1363,6 +1377,7 @@ class App(tk.Tk):
         filas.append(["TOTAL", "", tt["consumo"], tt["disponible"], ("−" + fmt_num(-sp)) if sp < 0 else fmt_num(sp),
                       tt["falta"], tt["tarros"], _pesos(tt["valor"]), "", ""])
         tv = self._reemplazar_tabla(self.sw2_marco, cols, filas, tags + ["total"])
+        tv.column("n", stretch=True, minwidth=px(138))      # el nombre del lubricante usa el espacio que sobra
         tv.bind("<<TreeviewSelect>>", lambda _e, tv=tv: self._detalle_plan(tv))
         self.lbl_sw2_det.configure(text="Haga clic en un aceite para ver el detalle del cálculo (consumo, margen, "
                                         "stock, solicitado, en tránsito, lo que falta y cuándo pedir).")
@@ -1453,9 +1468,9 @@ class App(tk.Tk):
         self.lbl_ks.pack(anchor="w", padx=6)
         b = ttk.Frame(p, style="Pagina.TFrame")
         b.pack(anchor="w", pady=4)
-        self._boton(b, "Proyección aceites", lambda: self.nb.select(self.tabs["Proyección aceites"]), "Naranja"
+        self._boton(b, "Proyección aceites", lambda: self.nb.select(self.tabs["Proyección aceites"])
                     ).pack(side="left")
-        self._boton(b, "Aceites por semanas", lambda: self.nb.select(self.tabs["Aceites por semanas"]), "Naranja"
+        self._boton(b, "Aceites por semanas", lambda: self.nb.select(self.tabs["Aceites por semanas"])
                     ).pack(side="left", padx=6)
         s1 = self._seccion(p, "1. PM POR EQUIPO (período por fechas: solo proyectadas · plazo en semanas: ejecutadas + "
                               "proyectadas)")
@@ -1518,13 +1533,13 @@ class App(tk.Tk):
                  ("cant", "Cantidad", "num", 65), ("ubic", "Ubicación", "txt", 80), ("com", "Comentario", "txt", 260)]
 
     def _tab_kits_pm(self, tab):
-        ttk.Label(tab, text="KITS DE MANTENIMIENTO POR MODELO Y TIPO DE PM", style="Titulo.TLabel").pack(anchor="w")
+        ttk.Label(tab, text="Kits de mantenimiento por modelo y tipo de PM", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Fuente del cuadro «Kit de mantenimiento» del Panel y de «Kits a solicitar». Tipo línea: SUB = "
                             "subtítulo (línea 1 = contenido del kit), KIT = repuesto del kit, ADIC = repuesto suelto.",
                   style="Nota.TLabel").pack(anchor="w")
         b = ttk.Frame(tab)
         b.pack(fill="x", pady=6)
-        self._boton(b, "Exportar listado", self._exportar_listado, "Verde").pack(side="left")
+        self._boton(b, "Exportar listado", self._exportar_listado, "Principal").pack(side="left")
         self._boton(b, "Editar kits", lambda: self._editar_config("kits", "Kits PM", self.COLS_KITS)).pack(
             side="left", padx=6)
         self._boton(b, "Editar descripciones de repuestos",
@@ -1590,7 +1605,7 @@ class App(tk.Tk):
         cb = ttk.Combobox(ff, textvariable=self.var_tbo_stock, values=tbo.FILTROS_STOCK, state="readonly", width=16)
         cb.pack(side="left", padx=(6, 16))
         cb.bind("<<ComboboxSelected>>", lambda _e: self._tbo_lista())
-        self._boton(ff, "Quitar filtros", self._tbo_sin_filtros, "Gris").pack(side="left")
+        self._boton(fb, "Quitar filtros", self._tbo_sin_filtros).pack(side="left", padx=(16, 0))
         self.lbl_tbo_total = ttk.Label(izq, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_tbo_total.pack(anchor="e", pady=(0, 4))
         m, self.tv_tbo = tabla(izq, [("np", "N° de parte TBO", 120, "w"), ("d", "Descripción", 300, "w"),
@@ -1598,15 +1613,15 @@ class App(tk.Tk):
                                      ("s", "Stock bodega", 150, "w"), ("e", "Estado", 220, "w"),
                                      ("p", "Procedimiento", 180, "w")], height=11)
         self._tbo_columnas(self.tv_tbo, "d")
-        for tag, bg in (("p_con", "#DFF3E6"), ("p_por", "#FFF1CC"), ("p_sin", "#FADBD8")):
+        for tag, bg in (("p_con", tema.EST_VERDE[0]), ("p_por", tema.EST_AMBAR[0]), ("p_sin", tema.EST_ROJO[0])):
             self.tv_tbo.tag_configure(tag, background=bg)
         m.pack(fill="both", expand=True)
         self.tv_tbo.bind("<Double-1>", lambda _e: self._tbo_agregar())
         med = ttk.Frame(s1)
         med.grid(row=0, column=1, padx=(12, 0), sticky="n", pady=(62, 0))
-        self._boton(med, "Agregar  ↓", self._tbo_agregar).pack(fill="x", pady=3)
-        self._boton(med, "Quitar  ↑", self._tbo_quitar, "Gris").pack(fill="x", pady=3)
-        self._boton(med, "Limpiar", self._tbo_limpiar, "Gris").pack(fill="x", pady=3)
+        self._boton(med, "Agregar  ↓", self._tbo_agregar, "Principal").pack(fill="x", pady=3)
+        self._boton(med, "Quitar  ↑", self._tbo_quitar).pack(fill="x", pady=3)
+        self._boton(med, "Limpiar", self._tbo_limpiar).pack(fill="x", pady=3)
         # Fila 2: TBO elegidos a la izquierda y opciones / exportación a la derecha.
         abajo = ttk.Frame(s1)
         abajo.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
@@ -1624,10 +1639,10 @@ class App(tk.Tk):
         self.var_tbo_baja = tk.BooleanVar(value=bool(self.repo.get_config("tbo_baja", False)))
         ttk.Checkbutton(opc, text="Incluir coincidencia Baja", variable=self.var_tbo_baja,
                         command=self._tbo_cambio).pack(anchor="w", pady=(0, 6))
-        self._boton(opc, "Exportar Excel", lambda: self._tbo_exportar("excel"), "Verde").pack(fill="x", pady=2)
-        self._boton(opc, "Exportar PDF", lambda: self._tbo_exportar("pdf"), "Naranja").pack(fill="x", pady=2)
-        self._boton(opc, "Actualizar datos TBO…", lambda: self.nb.select(self.tabs["Actualizar datos TBO"]),
-                    "Gris").pack(fill="x", pady=2)
+        self._boton(opc, "Exportar Excel", lambda: self._tbo_exportar("excel")).pack(fill="x", pady=2)
+        self._boton(opc, "Exportar PDF", lambda: self._tbo_exportar("pdf")).pack(fill="x", pady=2)
+        self._boton(opc, "Actualizar datos TBO…", lambda: self.nb.select(self.tabs["Actualizar datos TBO"])
+                    ).pack(fill="x", pady=2)
         self.lbl_tbo_origen = ttk.Label(abajo, text="", style="Nota.TLabel", wraplength=700, justify="left")
         self.lbl_tbo_origen.grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
         abajo.columnconfigure(0, weight=1)
@@ -1649,7 +1664,7 @@ class App(tk.Tk):
     def _tbo_columnas(tv, flexible):
         """Solo la columna `flexible` se estira o se encoge; las demás mantienen su ancho."""
         for c in tv["columns"]:
-            tv.column(c, stretch=(c == flexible), minwidth=40 if c != flexible else 120)
+            tv.column(c, stretch=(c == flexible), minwidth=px(40 if c != flexible else 120))
 
     def _tbo_datos(self):
         if getattr(self, "_tbo_cache", None) is None:
@@ -1763,21 +1778,21 @@ class App(tk.Tk):
         cols += [("o", "Observación", 520, "w")]
         for b in r["bloques"]:
             rs = b["resumen"]
-            cab = tk.Frame(self.tbo2_marco, background=tema.NAVY, padx=10, pady=6)
+            cab = tk.Frame(self.tbo2_marco, background=tema.CABECERA, padx=12, pady=9)
             cab.pack(fill="x", pady=(10, 0))
-            tk.Label(cab, text=f"{b['np']}  ·  {b['desc']}", background=tema.NAVY, foreground="#FFFFFF",
+            tk.Label(cab, text=f"{b['np']}  ·  {b['desc']}", background=tema.CABECERA, foreground=tema.NAVY,
                      font=(tema.FUENTE, 11, "bold")).pack(side="left")
             if b.get("cph"):
-                tk.Label(cab, text=" CPH ", background=tema.ACENTO, foreground="#FFFFFF",
+                tk.Label(cab, text=" CPH ", background=tema.NAVY2, foreground="#FFFFFF",
                          font=(tema.FUENTE, 9, "bold")).pack(side="left", padx=(10, 0))
             if b.get("categoria"):
-                tk.Label(cab, text=b["categoria"], background=tema.NAVY, foreground="#F6C343",
+                tk.Label(cab, text=b["categoria"], background=tema.CABECERA, foreground=tema.SUAVE,
                          font=(tema.FUENTE, 9)).pack(side="left", padx=(8, 0))
             info = (f"Equipos: {rs['equipos'] or '-'}   ·   Cambios registrados: {fmt_num(rs['cambios'])}"
                     + (f"   ·   {fmt_fecha(rs['primero'])} a {fmt_fecha(rs['ultimo'])}" if rs["primero"] else "")
                     + f"   ·   Alta {b['n_alta']} · Media {b['n_media']}" + (f" · Baja {b['n_baja']}"
                                                                            if r["incluir_baja"] else ""))
-            tk.Label(cab, text=info, background=tema.NAVY, foreground="#C5D0DE", font=(tema.FUENTE, 9)
+            tk.Label(cab, text=info, background=tema.CABECERA, foreground=tema.SUAVE, font=(tema.FUENTE, 9)
                      ).pack(side="right")
             if r.get("con_stock"):
                 st = b.get("stock")
@@ -1785,7 +1800,7 @@ class App(tk.Tk):
                 tk.Label(self.tbo2_marco, text="  Stock en bodega del TBO: " + (ta.texto_stock(st) or "-")
                          + (f"   ·   unidad {st['unidad']}" if st and st.get("unidad") else "")
                          + (f"   ·   {st['condicion']}" if st and st.get("condicion") not in ("", "VIGENTE") else ""),
-                         background="#DFF3E6" if hay else "#FADBD8", foreground="#1D6B3D" if hay else "#8E1B1B",
+                         background=tema.EST_VERDE[0] if hay else tema.EST_ROJO[0], foreground=tema.EST_VERDE[1] if hay else tema.EST_ROJO[1],
                          font=(tema.FUENTE, 10, "bold"), anchor="w", pady=4).pack(fill="x")
             self._tbo_ficha(self.tbo2_marco, b)
             if not b["filas"]:
@@ -1835,22 +1850,22 @@ class App(tk.Tk):
             f = filas[tv.index(s[0])]
             self.ui.info(f"{f['np']} · {f['desc']}\nRelación {f['relacion']} con el TBO {f['np_tbo']}\n\n{f['obs']}")
 
-    COLOR_PROC = {"Con procedimiento": ("#DFF3E6", "#1D6B3D"), "Por confirmar": ("#FFF1CC", "#7A5200"),
-                  "Sin procedimiento": ("#FADBD8", "#8E1B1B")}
+    COLOR_PROC = {"Con procedimiento": (tema.EST_VERDE[0], tema.EST_VERDE[1]), "Por confirmar": (tema.EST_AMBAR[0], tema.EST_AMBAR[1]),
+                  "Sin procedimiento": (tema.EST_ROJO[0], tema.EST_ROJO[1])}
 
     def _tbo_ficha(self, parent, b):
         """Ficha de procedimiento del TBO (una por flota y situación)."""
         if not b.get("con_proc"):
             return
-        caja = tk.Frame(parent, background="#FFFFFF", highlightthickness=1, highlightbackground="#D8E0E9")
+        caja = tk.Frame(parent, background="#FFFFFF", highlightthickness=1, highlightbackground=tema.BORDE)
         caja.pack(fill="x", pady=(0, 4))
         if not b["fichas"]:
             tk.Label(caja, text="Procedimiento: — este TBO no figura en «NP vencidos y próximos» (no está vencido ni "
-                                "próximo, o no se revisó).", background="#FFFFFF", foreground="#6B7785",
+                                "próximo, o no se revisó).", background="#FFFFFF", foreground=tema.SUAVE,
                      font=(tema.FUENTE, 9), padx=10, pady=6, anchor="w").pack(fill="x")
             return
         for f in b["fichas"]:
-            bg, fg = self.COLOR_PROC.get(f["situacion"], ("#ECEFF3", "#333333"))
+            bg, fg = self.COLOR_PROC.get(f["situacion"], tema.EST_GRIS)
             fila = tk.Frame(caja, background="#FFFFFF")
             fila.pack(fill="x", padx=8, pady=4)
             tk.Label(fila, text=f"  {f['situacion'].upper()}  ", background=bg, foreground=fg,
@@ -1862,9 +1877,9 @@ class App(tk.Tk):
             det = tk.Frame(fila, background="#FFFFFF")
             det.grid(row=0, column=1, rowspan=2, sticky="nw")
             for k, (et, v) in enumerate(ta.lineas_ficha(f)):
-                tk.Label(det, text=et + ":", background="#FFFFFF", foreground="#6B7785", font=(tema.FUENTE, 9, "bold"),
+                tk.Label(det, text=et + ":", background="#FFFFFF", foreground=tema.SUAVE, font=(tema.FUENTE, 9, "bold"),
                          anchor="nw").grid(row=k, column=0, sticky="nw")
-                tk.Label(det, text=v, background="#FFFFFF", foreground="#1F2A37", font=(tema.FUENTE, 9),
+                tk.Label(det, text=v, background="#FFFFFF", foreground=tema.TEXTO, font=(tema.FUENTE, 9),
                          anchor="nw", justify="left", wraplength=820).grid(row=k, column=1, sticky="nw", padx=(6, 0))
             fila.columnconfigure(1, weight=1)
 
@@ -1920,11 +1935,11 @@ class App(tk.Tk):
                                         font=(tema.FUENTE, 11, "bold"))
         self.cb_carta_pm.pack(side="left", padx=(6, 18))
         self.cb_carta_pm.bind("<<ComboboxSelected>>", lambda _e: self._carta_mostrar())
-        self._boton(f, "Usar equipo seleccionado", self._carta_desde_equipo, "Gris").pack(side="left")
+        self._boton(f, "Usar equipo seleccionado", self._carta_desde_equipo).pack(side="left")
         b = ttk.Frame(s1)
         b.pack(anchor="w", pady=(10, 0))
-        self._boton(b, "Exportar PDF", self._carta_exportar, "Naranja").pack(side="left")
-        self._boton(b, "Importar carta actualizada", self._carta_importar, "Gris").pack(side="left", padx=6)
+        self._boton(b, "Exportar PDF", self._carta_exportar, "Principal").pack(side="left")
+        self._boton(b, "Importar carta actualizada", self._carta_importar).pack(side="left", padx=6)
         self.lbl_carta_eq = ttk.Label(s1, text="", font=(tema.FUENTE, 10, "bold"), foreground=tema.NAVY)
         self.lbl_carta_eq.pack(anchor="w", pady=(10, 0))
         self.lbl_carta_origen = ttk.Label(s1, text="", style="Nota.TLabel", wraplength=900, justify="left")
@@ -1938,7 +1953,7 @@ class App(tk.Tk):
         self.carta3_marco = tk.Frame(self.s_carta3, background=tema.TARJETA)
         self.carta3_marco.pack(fill="x")
         ttk.Label(self.s_carta3, text="X = se cambia el aceite en esa PM · DIÁLISIS = se dializa, no se cambia · "
-                  "columna naranja = PM elegida.", style="Nota.TLabel").pack(anchor="w", pady=(8, 0))
+                  "columna oscura = PM elegida.", style="Nota.TLabel").pack(anchor="w", pady=(8, 0))
 
     def _carta_datos(self):
         if self._carta_cache is None:
@@ -2018,7 +2033,6 @@ class App(tk.Tk):
         m, tv = tabla(izq, [("s", "Sistema", 215, "w"), ("l", "Lubricante", 205, "w"), ("p", "N° de parte", 90, "center"),
                             ("c", "Cantidad", 150, "center")], height=max(1, len(filas)))
         self._tbo_columnas(tv, "l")
-        tv.tag_configure("azul", background="#DCEAF7", foreground="#1F4E79")
         m.pack(fill="x")
         llenar(tv, filas, tags)
         filas_t = [[x["lubricante"], x["parte"], str(x["sistemas"]), f"{fmt_num(x['litros'])} L"] for x in r["totales"]]
@@ -2035,32 +2049,33 @@ class App(tk.Tk):
         anchos = [24, 24, 8, 10] + [9] * len(mod["tipos"])
         for j, (txt, an) in enumerate(zip(enc, anchos)):
             sel = j >= 4 and mod["tipos"][j - 4] == tipo
-            tk.Label(g, text=txt, width=an, background=tema.ACENTO if sel else tema.NAVY2, foreground="#FFFFFF",
+            tk.Label(g, text=txt, width=an, background=tema.NAVY2 if sel else tema.CABECERA,
+                     foreground="#FFFFFF" if sel else tema.CABECERA_TXT,
                      font=(tema.FUENTE, 10, "bold"), padx=6, pady=7, anchor="w" if j < 2 else "center"
                      ).grid(row=0, column=j, sticky="nsew", padx=(0, 1), pady=(0, 1))
         for i, f in enumerate(mod["filas"], start=1):
-            fondo = "#FFFFFF" if i % 2 else "#F5F8FB"
-            celdas = [(f["sistema"], fondo, tema.NAVY, "bold"), (f["lubricante"], f["color"] or fondo, "#1F2A37", ""),
-                      (f"{fmt_num(f['cantidad'])} L" if f["cantidad"] is not None else "-", fondo, "#1F2A37", ""),
-                      (f["parte"], fondo, "#1F2A37", "")]
+            fondo = "#FFFFFF" if i % 2 else "#F9FAFC"
+            celdas = [(f["sistema"], fondo, tema.NAVY, "bold"), (f["lubricante"], tema.mezclar(f["color"], "#FFFFFF", 0.5) if f["color"] else fondo, tema.TEXTO, ""),
+                      (f"{fmt_num(f['cantidad'])} L" if f["cantidad"] is not None else "-", fondo, tema.TEXTO, ""),
+                      (f["parte"], fondo, tema.TEXTO, "")]
             for t in mod["tipos"]:
                 v = f["marcas"].get(str(t), "")
                 k = carta.tipo_marca(v)
                 if k == "cambio":
-                    c = ("X", "#DFF3E6", tema.VERDE, "bold")
+                    c = ("X", tema.EST_VERDE[0], tema.VERDE, "bold")
                 elif k == "dialisis":
-                    c = ("DIÁLISIS", "#DCEAF7", "#1F6FB2", "bold")
+                    c = ("DIÁLISIS", tema.EST_AZUL[0], tema.EST_AZUL[1], "bold")
                 else:
-                    c = (v, "#FDEBD8" if t == tipo else fondo, "#7A5200", "")
+                    c = (v, "#EEF2F7" if t == tipo else fondo, tema.EST_AMBAR[1], "")
                 if t == tipo and k:
-                    c = (c[0], {"cambio": "#BFE8CC", "dialisis": "#C3DBF2"}.get(k, "#FFE3C2"), c[2], "bold")
+                    c = (c[0], {"cambio": "#CDE8D8", "dialisis": "#CBDDF0"}.get(k, "#E4EAF2"), c[2], "bold")
                 celdas.append(c)
             for j, ((txt, bg, fg, peso), an) in enumerate(zip(celdas, anchos)):
                 tk.Label(g, text=txt, width=an, background=bg, foreground=fg, padx=6, pady=5,
                          font=(tema.FUENTE, 10, peso) if peso else (tema.FUENTE, 10),
                          anchor="w" if j < 2 else "center").grid(row=i, column=j, sticky="nsew", padx=(0, 1),
                                                                   pady=(0, 1))
-        g.configure(background="#D8E0E9")
+        g.configure(background=tema.BORDE)
         for j in range(len(enc)):
             g.columnconfigure(j, weight=3 if j < 2 else 1)
         self._carta_texto_equipo(mod, tipo)
@@ -2151,20 +2166,20 @@ class App(tk.Tk):
                   style="Nota.TLabel", wraplength=900, justify="left").pack(anchor="w", pady=(0, 8))
         self._tbo_lbl_arch = {}
         for i, (clave, _cfg, titulo, ayuda, _fn) in enumerate(self.ARCHIVOS_TBO, start=1):
-            caja = tk.Frame(s1, background="#FFFFFF", highlightthickness=1, highlightbackground="#D8E0E9",
+            caja = tk.Frame(s1, background="#FFFFFF", highlightthickness=1, highlightbackground=tema.BORDE,
                             padx=12, pady=10)
             caja.pack(fill="x", pady=4)
             izq = tk.Frame(caja, background="#FFFFFF")
             izq.pack(side="left", fill="x", expand=True)
             tk.Label(izq, text=f"{i}. {titulo}", background="#FFFFFF", foreground=tema.NAVY,
                      font=(tema.FUENTE, 11, "bold"), anchor="w").pack(anchor="w")
-            tk.Label(izq, text=ayuda, background="#FFFFFF", foreground="#6B7785", font=(tema.FUENTE, 9),
+            tk.Label(izq, text=ayuda, background="#FFFFFF", foreground=tema.SUAVE, font=(tema.FUENTE, 9),
                      anchor="w", justify="left", wraplength=760).pack(anchor="w", pady=(2, 4))
             lbl = tk.Label(izq, text="", background="#FFFFFF", font=(tema.FUENTE, 9, "bold"), anchor="w",
                            justify="left", wraplength=760)
             lbl.pack(anchor="w")
             self._tbo_lbl_arch[clave] = lbl
-            self._boton(caja, "Cargar archivo…", lambda c=clave: self._tbo_cargar_archivo(c), "Naranja"
+            self._boton(caja, "Cargar archivo…", lambda c=clave: self._tbo_cargar_archivo(c)
                         ).pack(side="right", padx=(12, 0))
         s2 = self._seccion(p, "2. RESULTADO EN «ASOCIADOS TBO»", "lupa")
         s2.pack(fill="x", pady=6, padx=6)
@@ -2173,8 +2188,8 @@ class App(tk.Tk):
         self.lbl_tbo_res.pack(anchor="w")
         b = ttk.Frame(s2)
         b.pack(anchor="w", pady=(10, 0))
-        self._boton(b, "Recalcular coincidencias", self._tbo_recalcular).pack(side="left")
-        self._boton(b, "Ir a «Asociados TBO»", lambda: self.nb.select(self.tabs["Asociados TBO"]), "Gris"
+        self._boton(b, "Recalcular coincidencias", self._tbo_recalcular, "Principal").pack(side="left")
+        self._boton(b, "Ir a «Asociados TBO»", lambda: self.nb.select(self.tabs["Asociados TBO"])
                     ).pack(side="left", padx=6)
         ttk.Label(s2, text="Regla: un repuesto coincide con un cambio del TBO si se consumió el mismo día y en el mismo "
                            "equipo. Alta = 2 o más veces, en al menos el 50 % de los cambios y 3 veces sobre lo "
@@ -2247,7 +2262,7 @@ class App(tk.Tk):
                 lbl.configure(text=f"✔ Cargado: «{d['fuente']}»{cuando} · {extra}",
                               foreground=tema.VERDE)
             else:
-                lbl.configure(text="✖ Sin cargar", foreground="#A12A2A")
+                lbl.configure(text="✖ Sin cargar", foreground=tema.EST_ROJO[1])
         datos = self._tbo_datos()
         c = Counter(a["relacion"] for a in datos["asociados"])
         con_c = sum(1 for t in datos["tbos"] if t.get("cambios", 1))
@@ -2299,14 +2314,14 @@ class App(tk.Tk):
     def _tab_lecturas(self, tab):
         b = ttk.Frame(tab)
         b.pack(anchor="e")
-        self._boton(b, "Reporte horas a PM (PDF)", self._reporte_horas, "Naranja").pack()
-        ttk.Label(tab, text="LECTURAS DE HORÓMETRO", style="Titulo.TLabel").pack(anchor="w")
+        self._boton(b, "Reporte horas a PM (PDF)", self._reporte_horas).pack()
+        ttk.Label(tab, text="Lecturas de horómetro", style="Titulo.TLabel").pack(anchor="w")
         ttk.Label(tab, text="Se actualizan al abrir el programa y con «Actualizar horómetro».", style="Nota.TLabel"
                   ).pack(anchor="w")
         m, self.tv_lec = tabla(tab, [("e", "Equipo", 80, "center"), ("h", "Horómetro (h)", 110, "center"),
                                      ("f", "Fecha lectura", 110, "center"), ("p", "Registrado por", 200, "w")], height=7)
         m.pack(fill="x", pady=6)
-        ttk.Label(tab, text="PROGRAMACIÓN", style="Titulo.TLabel").pack(anchor="w", pady=(12, 0))
+        ttk.Label(tab, text="Programación", style="Titulo.TLabel").pack(anchor="w", pady=(12, 0))
         ttk.Label(tab, text="Se actualiza con «Programar PM» y se limpia al registrar la PM ejecutada.",
                   style="Nota.TLabel").pack(anchor="w")
         m, self.tv_prog = tabla(tab, [("e", "Equipo", 80, "center"), ("t", "PM programada", 110, "center"),
@@ -2344,7 +2359,7 @@ class App(tk.Tk):
         self.vars_param["usuario"] = v
         ttk.Label(s1, text="Porcentajes como decimal (0,15 = 15 %).", style="Nota.TLabel").grid(
             row=i + 1, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        self._boton(s1, "Guardar parámetros", self._guardar_params, "Verde").grid(row=i + 2, column=0, sticky="w",
+        self._boton(s1, "Guardar parámetros", self._guardar_params, "Principal").grid(row=i + 2, column=0, sticky="w",
                                                                                  pady=(8, 0))
         s2 = self._seccion(p, "Tablas de configuración")
         s2.grid(row=1, column=1, sticky="nw", padx=4, pady=4)
@@ -2383,21 +2398,21 @@ class App(tk.Tk):
         s3.grid(row=2, column=0, columnspan=2, sticky="nw", padx=4, pady=4)
         ttk.Label(s3, text=f"Base de datos: {self.ruta_db}", style="Nota.TLabel").grid(row=0, column=0, columnspan=4,
                                                                                     sticky="w")
-        self._boton(s3, "Respaldar base de datos", self._respaldar, "Verde").grid(row=1, column=0, pady=6, sticky="w")
+        self._boton(s3, "Respaldar base de datos", self._respaldar).grid(row=1, column=0, pady=6, sticky="w")
         if ES_WINDOWS:
             self._boton(s3, "Crear acceso directo en el escritorio", self._acceso_directo).grid(
                 row=2, column=0, pady=6, sticky="w")
         if ES_MUESTRA:
-            self._boton(s3, "Restaurar datos de ejemplo", self._restaurar_demo, "Gris").grid(
+            self._boton(s3, "Restaurar datos de ejemplo", self._restaurar_demo).grid(
                 row=2, column=0, pady=6, sticky="w")
         self._boton(s3, "Importar formatos de solicitud desde Excel", self._importar_formatos).grid(
             row=1, column=1, padx=6, sticky="w")
-        self._boton(s3, "Importar datos desde Excel (.xlsm)", lambda: self._reimportar("excel"), "Rojo").grid(
+        self._boton(s3, "Importar datos desde Excel (.xlsm)", lambda: self._reimportar("excel"), "Peligro").grid(
             row=1, column=2, sticky="w")
-        self._boton(s3, "Restaurar respaldo (.db)", lambda: self._reimportar("db"), "Rojo").grid(
+        self._boton(s3, "Restaurar respaldo (.db)", lambda: self._reimportar("db"), "Peligro").grid(
             row=2, column=2, pady=6, sticky="w")
         if ES_WINDOWS:
-            self._boton(s3, "Buscar actualizaciones", self._buscar_actualizacion, "Naranja").grid(
+            self._boton(s3, "Buscar actualizaciones", self._buscar_actualizacion, "Principal").grid(
                 row=2, column=1, padx=6, pady=6, sticky="w")
         ttk.Label(s3, text=f"Versión instalada: v{__version__}"
                   + ("  ·  versión de muestra con datos ficticios (la versión real funciona en Windows)"
@@ -2568,6 +2583,8 @@ class App(tk.Tk):
             self._latido()
             try:
                 fn()
+                if nombre == "Panel":
+                    self.update_idletasks()     # el Panel se ve al instante; las demás pestañas se calculan después
             except Exception as ex:  # una sección con datos incoherentes no debe bloquear el resto
                 messagebox.showerror(TITULO, f"Error al calcular «{nombre}».\nDetalle: {ex}", parent=self)
 

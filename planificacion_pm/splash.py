@@ -10,14 +10,17 @@ import tkinter as tk
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
 
+from .escala import px
+
 W, H = 720, 440
+K = 2           # se dibuja al doble y se reduce: así las líneas quedan suaves
 TITULO = "Programación PM perforadoras"
 SUBTITULO = "Por Rodrigo Avila"
 
-NAVY = (21, 35, 58)
+NAVY = (20, 35, 59)
 NAVY2 = (34, 53, 79)
-NARANJA = (242, 140, 40)
-AMARILLO = (246, 195, 67)
+NARANJA = (224, 122, 31)
+AMARILLO = (232, 178, 58)
 BLANCO = (255, 255, 255)
 SUAVE = (185, 198, 216)
 SUELO = ((122, 84, 52), (101, 70, 44), (86, 60, 39), (70, 50, 34))
@@ -34,13 +37,44 @@ def _fuente(negrita: bool, tam: int):
     for n in nombres:
         for r in rutas:
             try:
-                return ImageFont.truetype(r + n, tam)
+                return ImageFont.truetype(r + n, tam * K)
             except OSError:
                 continue
     try:
-        return ImageFont.load_default(tam)
+        return ImageFont.load_default(tam * K)
     except TypeError:  # Pillow antiguo
         return ImageFont.load_default()
+
+
+class _Lienzo:
+    """ImageDraw en medidas de diseño: multiplica por K coordenadas, grosores y radios."""
+
+    def __init__(self, im):
+        self.d = ImageDraw.Draw(im)
+
+    def _c(self, xy):
+        return [tuple(v * K for v in p) if isinstance(p, tuple) else p * K for p in xy]
+
+    def line(self, xy, fill, width=1):
+        self.d.line(self._c(xy), fill=fill, width=int(width * K))
+
+    def rectangle(self, xy, fill):
+        self.d.rectangle(self._c(xy), fill=fill)
+
+    def rounded_rectangle(self, xy, r, fill):
+        self.d.rounded_rectangle(self._c(xy), r * K, fill=fill)
+
+    def ellipse(self, xy, fill=None, outline=None, width=1):
+        self.d.ellipse(self._c(xy), fill=fill, outline=outline, width=int(width * K))
+
+    def polygon(self, xy, fill):
+        self.d.polygon(self._c(xy), fill=fill)
+
+    def textlength(self, txt, font):
+        return self.d.textlength(txt, font=font) / K
+
+    def text(self, xy, txt, font, fill):
+        self.d.text((xy[0] * K, xy[1] * K), txt, font=font, fill=fill)
 
 
 def _centrado(d, y, txt, f, color):
@@ -52,18 +86,14 @@ _FONDO = None
 
 
 def _fondo() -> Image.Image:
-    """Fondo fijo: degradado, textos, cielo, capas de suelo y franja de seguridad."""
+    """Fondo fijo: degradado, textos, cielo, y capas de suelo."""
     global _FONDO
     if _FONDO is not None:
         return _FONDO
-    im = Image.new("RGB", (W, H))
-    d = ImageDraw.Draw(im)
-    for y in range(H):
-        k = y / H
-        d.line((0, y, W, y), fill=(int(14 + 12 * k), int(24 + 16 * k), int(42 + 22 * k)))
-    _centrado(d, 30, TITULO, _fuente(True, 34), BLANCO)
-    _centrado(d, 80, SUBTITULO, _fuente(False, 18), NARANJA)
-    d.line((W / 2 - 60, 112, W / 2 + 60, 112), fill=NARANJA, width=2)
+    im = Image.new("RGB", (W * K, H * K), NAVY)
+    d = _Lienzo(im)
+    _centrado(d, 34, TITULO, _fuente(True, 30), BLANCO)
+    _centrado(d, 78, SUBTITULO, _fuente(False, 16), SUAVE)
     # suelo por capas
     capas = [SUELO_Y, SUELO_Y + 22, SUELO_Y + 44, SUELO_Y + 66, 404]
     for i in range(4):
@@ -72,13 +102,10 @@ def _fondo() -> Image.Image:
     for _ in range(260):
         x, y = rng.randint(42, W - 42), rng.randint(SUELO_Y + 4, 402)
         r = rng.choice((1, 1, 2, 3))
-        c = tuple(min(255, v + rng.randint(-18, 26)) for v in SUELO[min(3, (y - SUELO_Y) // 22)])
+        tono = rng.randint(-14, 20)
+        c = tuple(min(255, v + tono) for v in SUELO[min(3, (y - SUELO_Y) // 22)])
         d.ellipse((x - r, y - r, x + r, y + r), fill=c)
     d.line((40, SUELO_Y, W - 40, SUELO_Y), fill=(160, 118, 76), width=3)
-    # franja de seguridad
-    d.rectangle((0, H - 12, W, H), fill=AMARILLO)
-    for x in range(-12, W + 12, 28):
-        d.polygon([(x, H), (x + 12, H - 12), (x + 24, H - 12), (x + 12, H)], fill=(34, 40, 49))
     _FONDO = im
     return im
 
@@ -95,9 +122,10 @@ def _fase(t: float):
     return prof, subiendo
 
 
-def cuadro(t: float, estado: str = "Cargando…") -> Image.Image:
+def cuadro(t: float, estado: str = "Cargando…", ancho: int = W) -> Image.Image:
+    """Cuadro de la animación en el segundo `t`, de `ancho` píxeles."""
     im = _fondo().copy()
-    d = ImageDraw.Draw(im)
+    d = _Lienzo(im)
     prof, subiendo = _fase(t)
     pozo_max = 78
     fondo_pozo = SUELO_Y + 6 + pozo_max * prof
@@ -171,20 +199,13 @@ def cuadro(t: float, estado: str = "Cargando…") -> Image.Image:
                 r = 1.5 + (i % 3)
                 c = SUELO[i % 4]
                 d.ellipse((x - r, yy - r, x + r, yy + r), fill=tuple(min(255, v + 40) for v in c))
-        for i in range(5):  # polvo
-            f = (t * 0.9 + i / 5) % 1
-            r = 6 + 14 * f
-            x = MASTIL_X + (i - 2) * 14 * f
-            yy = SUELO_Y - 8 - 22 * f
-            g = int(150 - 60 * f)
-            d.ellipse((x - r, yy - r, x + r, yy + r), outline=(g, g - 20, g - 40), width=2)
     # estado y puntos de carga
     f = _fuente(False, 14)
     puntos = "." * (1 + int(t * 3) % 3)
     txt = estado.rstrip(".…") + puntos
     w = d.textlength(estado.rstrip(".…") + "...", font=f)
-    d.text(((W - w) / 2, 410), txt, font=f, fill=SUAVE)
-    return im
+    d.text(((W - w) / 2, 412), txt, font=f, fill=SUAVE)
+    return im.resize((ancho, round(ancho * H / W)), Image.LANCZOS)
 
 
 def guardar_png(ruta: str):
@@ -199,14 +220,16 @@ class PantallaCarga:
         self.root = root
         self.top = tk.Toplevel(root)
         self.top.overrideredirect(True)
-        self.top.configure(background="#15233A")
+        self.top.configure(background="#14233B")
         try:
             self.top.attributes("-topmost", True)
         except tk.TclError:
             pass
         sw, sh = self.top.winfo_screenwidth(), self.top.winfo_screenheight()
-        self.top.geometry(f"{W}x{H}+{(sw - W) // 2}+{(sh - H) // 2}")
-        self.lbl = tk.Label(self.top, borderwidth=0, background="#15233A")
+        self.ancho = px(W)
+        alto = round(self.ancho * H / W)
+        self.top.geometry(f"{self.ancho}x{alto}+{(sw - self.ancho) // 2}+{(sh - alto) // 2}")
+        self.lbl = tk.Label(self.top, borderwidth=0, background="#14233B")
         self.lbl.pack()
         self.t0 = time.monotonic()
         self.estado = "Cargando datos"
@@ -223,7 +246,8 @@ class PantallaCarga:
     def paso(self):
         if not self.vivo:
             return
-        self._img = ImageTk.PhotoImage(cuadro(time.monotonic() - self.t0, self.estado), master=self.top)
+        self._img = ImageTk.PhotoImage(cuadro(time.monotonic() - self.t0, self.estado, self.ancho),
+                                       master=self.top)
         self.lbl.configure(image=self._img)
         self.lbl.update_idletasks()
 

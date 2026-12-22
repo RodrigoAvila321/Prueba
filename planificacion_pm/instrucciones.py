@@ -58,7 +58,7 @@ TEXTO = """
 # F1. Carta de lubricación
 1. Al entrar toma el modelo del equipo elegido arriba y su PM actual sugerida; puede cambiar modelo y tipo de PM a mano («Usar equipo seleccionado» vuelve al equipo).
 2. «Aceites a cambiar en la PM»: sistemas con X en esa PM, con lubricante, N° de parte y cantidad, más el total de litros por lubricante. Los marcados DIÁLISIS se muestran en azul y no se cambian (no suman litros).
-3. «Carta completa»: la cartilla del modelo con la PM elegida en naranja. «Exportar PDF» genera una hoja para imprimir; «Importar carta actualizada» carga un Excel con el mismo formato (un bloque «CARTILLA DE MANTENIMIENTO <modelo>» por modelo, con la fila SISTEMA | LUBRICANTES | CANTIDAD | Número de parte | tipos de PM).
+3. «Carta completa»: la cartilla del modelo con la PM elegida en azul oscuro. «Exportar PDF» genera una hoja para imprimir; «Importar carta actualizada» carga un Excel con el mismo formato (un bloque «CARTILLA DE MANTENIMIENTO <modelo>» por modelo, con la fila SISTEMA | LUBRICANTES | CANTIDAD | Número de parte | tipos de PM).
 
 # F2. Asociados TBO
 1. Busque el TBO por N° de parte (o su supersedido) o descripción y agréguelo con doble clic o «Agregar»; hasta 5. Arriba se indica cuántos TBO hay, cuántos son CPH y cuántos tienen repuestos Alta o Media. «Ver solo CPH» filtra la lista.
